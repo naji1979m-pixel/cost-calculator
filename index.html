@@ -2079,13 +2079,16 @@ const uniRates=()=>(UB()?.maxBenefit||[]).map(x=>({name:x.cat,monthly:num(x.dail
 const uniRate=n=>{const L=uniRates();return L.find(x=>x.name===n)||L[0]||{name:"",monthly:0,max:0,months:6}};
 /* المادة 37 (البند 5) من دليل تقديم خدمات المياه والصرف الصحي 1.5: المنشآت التي تشكل المياه عنصراً أساسياً في نشاطها
    تُحسب بمعادلة مساحة المقطع × سرعة التدفق × زمن الضخ × 6 ريال. الترشيح من اسم المخالف مبدئي ويمكن تغييره. */
-const UNI_ESS_RE=/مغسل|مغاسل|غسيل|غسل|تنقية|تحلية|تقليل الملوحة|تعبئة (?:ال)?مياه|مياه الشرب|مياه صحية|خرسانة|خرسانه|بلوك|بلك|ثلج/;
+const UNI_ESS_RE=/مغسل|مغاسل|غسيل|غسل|تنقية|تحلية|تقليل الملوحة|تعبئة (?:ال)?مياه|للمياه|مياه الشرب|مياه صحية|خرسانة|خرسانه|بلوك|بلك|ثلج/;
+const UNI_ESS_NOTE_RE=/مغسل|مغاسل|غسيل (?:ال)?(?:سيارات|ملابس|سجاد|مفروشات)|تنقية|تحلية|تقليل الملوحة|خرسانة|خرسانه|مصنع (?:ال)?بلو?ك|ثلج/;
+const uniEssNote=n=>{const m=String(n||"").match(UNI_ESS_NOTE_RE);return m?m[0]:""};
 const uniEssWord=n=>{const m=String(n||"").match(UNI_ESS_RE);return m?m[0]:""};
 function uniAutoLoss(){const L=U.lb,b=String(U.info.band||"");L.v=2;
   L.method=b?(UNI_BREAK.has(b)?"break":"rate"):(L.method==="break"?"break":"rate");
-  L.essAuto="";if(L.method==="rate"){const w=uniEssWord(U.info.name);if(w){L.method="hyd";L.essAuto=w}}
+  L.essAuto="";if(L.method==="rate"){const res=String(uniRateCat(U.info.prop)).startsWith("سكني");const w=uniEssWord(U.info.name)||(!res?uniEssNote(U.visit?.notes)||uniEssNote(U.visit?.sub):"");if(w){L.method="hyd";L.essAuto=w}}
   const RL=uniRates(),rc=uniRateCat(U.info.prop);if(rc&&RL.some(r=>r.name===rc))L.rcat=rc;else if(!L.rcat||!RL.some(r=>r.name===L.rcat))L.rcat=RL[0]?.name||"";
-  L.cat=String(L.rcat||"").startsWith("سكني")?"سكني":(L.rcat||L.cat)}
+  L.cat=String(L.rcat||"").startsWith("سكني")?"سكني":(L.rcat||L.cat);
+  if(L.essAuto&&L.cat==="سكني")L.cat="تجاري"}
 let U=null,uniReady=false,uniLoading=null;
 function uniBlank(){return{info:{no:"",name:"",id:"",ptype:"مخالف",band:"",date:"",sector:"",unit:"",branch:"",region:"",gov:"",agr:""},
   boq:[{k:"",q:1,p:""}],emerg:false,vat:false,eq:[],ext:{size:"",type:"",len:"",price:""},pt:[],
@@ -2278,7 +2281,7 @@ function uniRender(){
           ${L.method==="rate"?uniField("الفئة","lb.rcat",{sel:uniOpts(uniRates().map(r=>r.name),L.rcat)}):L.method==="cons"?uniField("الفئة","lb.ccat",{sel:uniOpts((UB().maxBenefit||[]).map(x=>x.cat),L.ccat)}):uniField("فئة المخالف","lb.cat",{sel:uniOpts(UNI_CATS,L.cat)})}
           ${L.known?uniField("تاريخ بداية المخالفة","lb.start",{type:"date"}):""}
           ${uniField(L.known?"تاريخ نهاية المخالفة":"تاريخ اكتشاف المخالفة","lb.end",{type:"date"})}`:""}
-        ${L.method==="hyd"&&L.essAuto?`<div class="rule" style="grid-column:1/-1">تم اختيار هذه الطريقة تلقائياً لأن اسم المخالف يدل على نشاط تشكل المياه عنصراً أساسياً فيه («${esc(L.essAuto)}») — المادة 37 البند 5. إذا لم ينطبق ذلك غيّر طريقة الاحتساب إلى «حسب معدل الفئة».</div>`:""}
+        ${L.method==="hyd"&&L.essAuto?`<div class="rule" style="grid-column:1/-1">تم اختيار هذه الطريقة تلقائياً لأن اسم المخالف أو ملاحظات المفتش تدل على نشاط تشكل المياه عنصراً أساسياً فيه («${esc(L.essAuto)}») — المادة 37 البند 5. إذا لم ينطبق ذلك غيّر طريقة الاحتساب إلى «حسب معدل الفئة».</div>`:""}
         ${L.method==="hyd"?`${uniField("قطر التوصيلة / المقطع المثقوب (ملم)","lb.dia",{type:"number",min:0,step:"0.1"})}${uniField("عدد أيام الضخ بالأسبوع","lb.d7",{type:"number",min:1,step:1})}${uniField("عدد ساعات الضخ يومياً","lb.hrs",{type:"number",min:0,step:"0.5"})}${uniField("سرعة التدفق (م/ث)","lb.vel",{type:"number",min:0,step:"0.1"})}`:""}
         ${L.method==="break"?`${uniField("تاريخ البلاغ","br.repDate",{type:"date"})}${uniField("وقت البلاغ","br.repTime",{type:"time"})}${uniField("تاريخ وقوع الكسر","br.brDate",{type:"date"})}${uniField("وقت وقوع الكسر","br.brTime",{type:"time"})}${uniField("تاريخ بدء إقفال المياه","br.offDate",{type:"date"})}${uniField("وقت بدء إقفال المياه","br.offTime",{type:"time"})}${uniField("قطر الكسر (ملم)","br.dia",{type:"number",min:0,step:"0.1"})}${uniField("سرعة التدفق (م/ث)","lb.vel",{type:"number",min:0,step:"0.1"})}`:""}
         <label class="f" style="justify-content:flex-end"><span style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-u="lb.sewer"${L.sewer?" checked":""}> احتساب منفعة الصرف الصحي (${UNI_SEWER} ريال/م³)</span></label>
@@ -2421,9 +2424,9 @@ async function uniLookup(raw){
   const cat=PROP_CAT[v.prop];if(cat){U.lb.cat=cat.startsWith("سكني")?"سكني":cat;if((UB().maxBenefit||[]).some(x=>x.cat===cat))U.lb.ccat=cat}
   I.ptype=v.vtype||"";
   /* المنفعة المفقودة جاهزة: تاريخ الزيارة نهاية المخالفة، والمدة غير معلومة (6 أشهر سكني / 12 شهراً تجاري وحكومي) */
+  U.visit={no:v.no,region:v.region,gov:v.gov,prop:v.prop,vtype:v.vtype,items:v.items,matched:!!idx,notes:String(v.notes||"").slice(0,600),sub:v.sub||""};
   uniAutoLoss();
   if(d){U.lb.end=d;if(U.lb.method!=="break"){U.lb.known=false;U.lb.start=""}else{U.br.repDate=U.br.repDate||d}}
-  U.visit={no:v.no,region:v.region,gov:v.gov,prop:v.prop,vtype:v.vtype,items:v.items,matched:!!idx};
   uniSave();uniRender();
   const miss=uniMissing(uniCompute());
   toast(miss.length?"تم جلب بيانات الزيارة "+v.no+" — أكمل: "+miss.join("، "):"النموذج جاهز ✓ راجع البيانات ثم اعتمد وحمّل PDF",5000);
