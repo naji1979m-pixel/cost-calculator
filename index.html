@@ -2717,7 +2717,7 @@ function uniAttHtml(c,P){const I=U.info,L=uniAttList();
 <tr>${td("رقم المخالفة: "+esc(I.no)+" — نوع المخالفة: "+esc((I.band?I.band+" - ":"")+(uniV()[+I.band-1]||"")),{cs:3,c:"r wrap",st:"white-space:normal;text-align:right"})}</tr>
 <tr>${td("طريقة المنفعة المفقودة: "+esc(UNI_METHOD_TXT[U.lb.method]||""),{cs:3,c:"r b"})}</tr>
 <tr>${["#","المرفق","الحالة"].map(x=>td(x,{c:"gd"})).join("")}</tr>
-${L.map((a,i)=>`<tr>${td(i+1)}${td(esc(a),{c:"r wrap",st:"white-space:normal;text-align:right"})}${td("☐ مرفق&nbsp;&nbsp;&nbsp;☐ غير مرفق")}</tr>`).join("")||`<tr>${td("لا توجد قائمة مرفقات في الملف المرجعي",{cs:3})}</tr>`}
+${L.map((a,i)=>`<tr>${td(i+1)}${td(esc(a),{c:"r wrap",st:"white-space:normal;text-align:right"})}${td("☐ مرفق&nbsp;&nbsp;&nbsp;☐ غير مرفق")}</tr>`).join("")||`<tr>${td(UCON?"لا توجد قائمة مرفقات لهذه الطريقة في الملف المرجعي":"⚠ الملف المرجعي المعتمد غير مرفوع بعد — لذلك لم تُضف قائمة المرفقات ولا صفحات العقد المختومة. يرفعه مدير النظام من: إدارة النظام ← المستندات والمرفقات",{cs:3,c:"b"})}</tr>`}
 <tr>${td("صفحات العقد المختومة المرفقة في هذا الملف: "+esc(P.all.map(uniPgLabel).join("، ")||"—"),{cs:3,c:"r wrap",st:"white-space:normal;text-align:right"})}</tr>
 </table></div>`}
 async function uniSheetsToPdf(els,pdf){for(let i=0;i<els.length;i++){
