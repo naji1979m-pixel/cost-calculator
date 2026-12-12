@@ -6,7 +6,23 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="حساب التكاليف">
 <meta name="theme-color" content="#06182b">
-<script>try{if(localStorage.getItem("cc-theme")==="light")document.documentElement.dataset.theme="light"}catch(e){}</script>
+<script>try{if(localStorage.getItem("cc-theme")==="light")document.documentElement.dataset.theme="light"}catch(e){}
+/* داخل منصة الجودة والتدقيق: هوية منصة الجودة (فاتح، أزرق ملكي، خط المراعي) وعرض كامل الشاشة */
+try{if(/(^|\.)jawdah\.org$/i.test(location.hostname)||/\/violations-audit\//.test(location.pathname)){document.documentElement.dataset.theme="light";document.documentElement.classList.add("jawdah")}}catch(e){}</script>
+<style>
+@font-face{font-family:"Almarai";src:url("../Almarai-Regular.ttf") format("truetype");font-weight:400;font-display:swap}
+@font-face{font-family:"Almarai";src:url("../Almarai-Bold.ttf") format("truetype");font-weight:700;font-display:swap}
+@font-face{font-family:"Almarai";src:url("../Almarai-ExtraBold.ttf") format("truetype");font-weight:800;font-display:swap}
+html.jawdah{--ink:#10284A;--ink2:#2B4A72;--muted:#58708F;--line:#CDDBEE;--soft:#EEF3FA;--bg:#F1F5FB;--card:#fff;--water:#1F5BB0;--water-soft:#E3EDFA;--total-bg:#0B2A6B;--glow:rgba(31,91,176,.18)}
+html.jawdah body{font-family:"Almarai","IBM Plex Sans Arabic",Tahoma,sans-serif!important;background:var(--bg)!important}
+html.jawdah body *{font-family:inherit}
+html.jawdah .main .wrap{max-width:none!important;padding:14px 18px 22px}
+html.jawdah .hero{background:linear-gradient(120deg,#0B2A6B 0%,#1F5BB0 60%,#2F7FE0 100%)!important;border:0;min-height:0;padding:22px 24px 24px}
+html.jawdah .hero *{color:#fff}
+html.jawdah .side{background:#fff!important;border-left:1px solid var(--line)}
+html.jawdah #themeBtn{display:none!important}
+html.jawdah .topbar{border-color:var(--line)!important;background:#fff}
+</style>
 <title>منصة حساب تكاليف الإصلاح والمنفعة المفقودة</title>
 <meta property="og:title" content="منصة حساب تكاليف الإصلاح والمنفعة المفقودة">
 <meta property="og:description" content="الوحدة الشمالية — حساب تكاليف الإصلاح حسب جدول الكميات والمنفعة المفقودة وإصدار النموذج PDF">

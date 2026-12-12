@@ -13,6 +13,23 @@
 <link rel="icon" type="image/png" href="icon-192.png">
 <title>حاسبة المياه المفقودة والقيمة المالية</title>
 <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
+<script>try{if(window.top!==window||/(^|\.)jawdah\.org$/i.test(location.hostname)||/\/violations-audit\//.test(location.pathname))document.documentElement.classList.add("emb")}catch(e){document.documentElement.classList.add("emb")}</script>
+<style>
+@font-face{font-family:"Almarai";src:url("../../Almarai-Regular.ttf") format("truetype");font-weight:400;font-display:swap}
+@font-face{font-family:"Almarai";src:url("../../Almarai-Bold.ttf") format("truetype");font-weight:700;font-display:swap}
+@font-face{font-family:"Almarai";src:url("../../Almarai-ExtraBold.ttf") format("truetype");font-weight:800;font-display:swap}
+/* داخل منصة الجودة والتدقيق: هوية المنصة وعرض كامل الشاشة */
+html.emb{--bg:#F1F5FB;--ink:#10284A;--muted:#58708F;--line:#CDDBEE;--brand:#1F5BB0;--brand2:#2F7FE0;--brand-soft:#E3EDFA}
+html.emb body{font-family:"Almarai",'Tajawal',system-ui,sans-serif}
+html.emb .top{background:linear-gradient(120deg,#0B2A6B 0%,#1F5BB0 60%,#2F7FE0 100%);padding:20px 26px 64px}
+html.emb .wrap{max-width:none;padding:0 22px 30px}
+html.emb .tabs{max-width:720px;margin-inline:auto}
+@media(min-width:980px){
+  html.emb #pgflow,html.emb #pgrate{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:16px;align-items:start}
+  html.emb #pgflow>section:first-child,html.emb #pgrate>section:first-child{grid-row:1 / span 6}
+  html.emb #pgflow>section,html.emb #pgrate>section{margin-bottom:0}
+}
+</style>
 <style>
 :root{
   --bg:#eef2f7;--card:#fff;--ink:#0d1b2e;--muted:#64748b;--line:#dfe5ee;
@@ -663,7 +680,7 @@ wheelInput('qdur',()=>qmode==='months'?'المدة بالأشهر':'المدة �
 wheelInput('days',()=>mode==='months'?'المدة بالأشهر':mode==='hours'?'المدة بالساعات':'المدة بالأيام',()=>mode==='months'?60:mode==='hours'?720:365);
 </script>
 <script>
-if('serviceWorker' in navigator){window.addEventListener('load',()=>{navigator.serviceWorker.register('sw.js').catch(()=>{});});}
+if('serviceWorker' in navigator&&!document.documentElement.classList.contains('emb')){window.addEventListener('load',()=>{navigator.serviceWorker.register('sw.js').catch(()=>{});});}
 </script>
 </body>
 </html>
