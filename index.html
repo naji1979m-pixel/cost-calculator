@@ -1661,12 +1661,18 @@ $("#compUpload").onclick=async()=>{
     const {visits,total,regions}=parseComprehensive(await zip.file(sheetPath).async("string"),ss);
     const list=Object.values(visits);if(!list.length)throw new Error("لم يتم العثور على زيارات في الملف");
     const now=new Date().toISOString();
-    const B=500;
-    for(let i=0;i<list.length;i+=B){
-      P(`جاري الحفظ… ${Math.min(i+B,list.length)} من ${list.length}`);
-      const {error}=await sb.from("cost_visits").upsert(list.slice(i,i+B).map(v=>({visit_no:v.no,branch:govShort(v.gov),violator_name:v.name,data:v,updated_at:now})),{onConflict:"visit_no"});
-      if(error)throw new Error(error.message);
-    }
+    /* حفظ متوازي: عدة دفعات في نفس الوقت مع إعادة المحاولة عند انقطاع مؤقت */
+    const B=1000,POOL=6,chunks=[];for(let i=0;i<list.length;i+=B)chunks.push(list.slice(i,i+B));
+    let done=0,next=0,fail=null;const t0=Date.now();
+    const send=async ch=>{const rows=ch.map(v=>({visit_no:v.no,branch:govShort(v.gov),violator_name:v.name,data:v,updated_at:now}));
+      for(let a=0;a<3;a++){const {error}=await sb.from("cost_visits").upsert(rows,{onConflict:"visit_no"});if(!error)return;
+        if(a===2)throw new Error(error.message);await new Promise(r=>setTimeout(r,1500*(a+1)))}};
+    P(`جاري الحفظ… 0 من ${list.length}`);
+    await Promise.all(Array.from({length:Math.min(POOL,chunks.length)},async()=>{while(!fail&&next<chunks.length){const ch=chunks[next++];
+      try{await send(ch)}catch(e){fail=e;return}done+=ch.length;
+      const pct=Math.round(done/list.length*100),sec=(Date.now()-t0)/1000,rem=done?Math.round(sec/done*(list.length-done)):0;
+      P(`جاري الحفظ… ${done} من ${list.length} (${pct}%)${rem>5?` — متبقٍ تقريباً ${rem>90?Math.ceil(rem/60)+" دقيقة":rem+" ثانية"}`:""}`)}}));
+    if(fail)throw fail;
     await sb.from("cost_visits").upsert({visit_no:"__META__",branch:null,violator_name:null,data:{regions},updated_at:now},{onConflict:"visit_no"});
     P(`تم ✅ — حُفظت ${list.length} زيارة من جميع المناطق والمحافظات.`);
     await loadCompInfo();loadMeta();scopeKey="";
