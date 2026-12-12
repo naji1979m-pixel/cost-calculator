@@ -2114,7 +2114,13 @@ function uniAutoLoss(){const L=U.lb,b=String(U.info.band||"");L.v=2;
   L.essAuto="";if(L.method==="rate"){const res=String(uniRateCat(U.info.prop)).startsWith("سكني");const w=uniEssWord(U.info.name)||(!res?uniEssNote(U.visit?.notes)||uniEssNote(U.visit?.sub):"");if(w){L.method="hyd";L.essAuto=w}}
   const RL=uniRates(),rc=uniRateCat(U.info.prop);if(rc&&RL.some(r=>r.name===rc))L.rcat=rc;else if(!L.rcat||!RL.some(r=>r.name===L.rcat))L.rcat=RL[0]?.name||"";
   L.cat=String(L.rcat||"").startsWith("سكني")?"سكني":(L.rcat||L.cat);
-  if(L.essAuto&&L.cat==="سكني")L.cat="تجاري"}
+  if(L.essAuto&&L.cat==="سكني")L.cat="تجاري";
+  /* طريقة المنفعة المعتمدة لكل مخالفة من الملف المرجعي (القوائم والإعدادات) */
+  L.wOff=false;const fm=b?(uniConViol(b)?.method||""):"";
+  if(/لا\s*ت[ُ]?حتسب/.test(fm)){L.method="none";L.essAuto=""}
+  else if(/كسر/.test(fm)){L.method="break";L.essAuto=""}
+  else if(/صرف\s*فقط/.test(fm)){if(L.method!=="hyd")L.method="rate";L.wOff=true;L.sewer=true}
+  else if(fm&&L.method==="break")L.method="rate"}
 let U=null,uniReady=false,uniLoading=null;
 function uniBlank(){return{info:{no:"",name:"",id:"",ptype:"مخالف",band:"",date:"",sector:"",unit:"",branch:"",region:"",gov:"",agr:""},
   boq:[{k:"",q:1,p:""}],emerg:false,vat:false,eq:[],ext:{size:"",type:"",len:"",price:""},pt:[],
@@ -2123,6 +2129,67 @@ function uniBlank(){return{info:{no:"",name:"",id:"",ptype:"مخالف",band:"",
 function uniSave(){try{localStorage.setItem(UNI_KEY,JSON.stringify(U))}catch(e){}}
 function uniLoadDraft(){try{const d=JSON.parse(localStorage.getItem(UNI_KEY)||"null");if(d&&d.info)return Object.assign(uniBlank(),d,{lb:Object.assign(uniBlank().lb,d.lb||{}),br:Object.assign(uniBlank().br,d.br||{})})}catch(e){}return uniBlank()}
 function uniScript(src){return new Promise((ok,no)=>{const s=document.createElement("script");s.src=src+"?v=1";s.onload=ok;s.onerror=()=>no(new Error("تعذر تحميل "+src));document.head.appendChild(s)})}
+/* ===== قارئ الملف المرجعي ===== */
+/* ===== قارئ الملف المرجعي «نموذج تكاليف الإصلاح والمنفعة المفقودة» (Excel) =====
+   يستخرج: البنود والأسعار ومراجعها، البنود المسموحة لكل مخالفة، إعدادات كل مخالفة وصفحاتها المختومة،
+   قوائم المرفقات حسب طريقة المنفعة، اسم المقاول، وصور صفحات العقد المختومة كما هي دون إعادة ضغط. */
+const REF_SHEETS={items:"البنود والأسعار",lists:"قوائم",set:"القوائم والإعدادات",contract:"العقد",pages:"صفحات العقد المختومة"};
+const refCode=c=>String(c||"").trim().replace(/-0*(\d+)$/,"-$1");
+const refTbl=s=>/\(\s*أ\s*\)/.test(String(s||""))?"A":/\(\s*ب\s*\)/.test(String(s||""))?"B":"";
+const refXml=s=>String(s).replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&quot;/g,'"').replace(/&apos;/g,"'").replace(/&#(\d+);/g,(m,n)=>String.fromCharCode(+n)).replace(/&amp;/g,"&");
+const refColN=l=>{let n=0;for(const ch of l)n=n*26+ch.charCodeAt(0)-64;return n-1};
+/* تحويل نص مرجع مثل «جدول (أ) ص3، جدول (ب) ص2» إلى ["A-3","B-2"] */
+function refPagesOf(t){const out=[];const re=/جدول\s*\(\s*(أ|ب)\s*\)\s*(?:–|-)?\s*ص\s*(\d+)/g;let m;while((m=re.exec(String(t||""))))out.push((m[1]==="أ"?"A":"B")+"-"+(+m[2]));return[...new Set(out)]}
+async function refParse(buf,JSZipLib){
+  const zip=await JSZipLib.loadAsync(buf);
+  const rd=p=>zip.file(p)?zip.file(p).async("string"):Promise.resolve("");
+  const wb=await rd("xl/workbook.xml"),wbr=await rd("xl/_rels/workbook.xml.rels");
+  const rel={};for(const m of wbr.matchAll(/<Relationship\b[^>]*>/g)){const id=(m[0].match(/Id="([^"]+)"/)||[])[1],t=(m[0].match(/Target="([^"]+)"/)||[])[1];if(id&&t)rel[id]=t.replace(/^\/?xl\//,"").replace(/^\//,"")}
+  const sheets={};for(const m of wb.matchAll(/<sheet\b[^>]*>/g)){const n=refXml((m[0].match(/name="([^"]+)"/)||[])[1]||""),id=(m[0].match(/r:id="([^"]+)"/)||[])[1];if(id&&rel[id])sheets[n.replace(/\s+/g," ").trim()]="xl/"+rel[id]}
+  const find=n=>sheets[n]||sheets[Object.keys(sheets).find(k=>k.replace(/\s+/g,"")===n.replace(/\s+/g,""))];
+  for(const k in REF_SHEETS)if(!find(REF_SHEETS[k]))throw new Error("الملف لا يحتوي ورقة «"+REF_SHEETS[k]+"» — تأكد أنه الملف المرجعي الصحيح");
+  const ssx=await rd("xl/sharedStrings.xml"),SS=[];
+  for(const m of ssx.matchAll(/<si>([\s\S]*?)<\/si>/g))SS.push(refXml([...m[1].matchAll(/<t[^>]*>([\s\S]*?)<\/t>/g)].map(x=>x[1]).join("")));
+  async function grid(name){const x=await rd(find(name)),rows={};
+    for(const m of x.matchAll(/<c r="([A-Z]+)(\d+)"([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)){const col=refColN(m[1]),row=+m[2],attr=m[3],body=m[4]||"";
+      const t=(attr.match(/t="([^"]+)"/)||[])[1],v=(body.match(/<v>([\s\S]*?)<\/v>/)||[])[1];let val;
+      if(t==="s")val=SS[+v];else if(t==="inlineStr")val=refXml([...body.matchAll(/<t[^>]*>([\s\S]*?)<\/t>/g)].map(y=>y[1]).join(""));else if(v===undefined)continue;else if(t==="str"||t==="e")val=refXml(v);else if(t==="b")val=v==="1";else{const n=Number(v);val=isNaN(n)?refXml(v):n}
+      if(val===""||val==null)continue;(rows[row]=rows[row]||[])[col]=val}
+    return rows}
+  /* البنود والأسعار */
+  const gi=await grid(REF_SHEETS.items),items={};
+  for(const r of Object.keys(gi).map(Number).sort((a,b)=>a-b)){if(r<4)continue;const c=gi[r];if(!c||!c[1])continue;
+    const code=refCode(c[1]);items[code]={v:String(c[0]??"").trim(),code:String(c[1]).trim(),sec:c[2]||"",grp:c[3]||"",d:String(c[4]||"").trim(),u:c[5]||"",p:typeof c[6]==="number"?c[6]:(c[6]==null?null:Number(c[6])),src:c[7]||"",t:refTbl(c[7]),pg:Number(c[8])||null,note:c[9]||"",row:Number(c[11])||null}}
+  /* البنود المسموحة لكل مخالفة (رئيسية ومساندة) */
+  const gl=await grid(REF_SHEETS.lists),allow={};
+  for(const r in gl){if(+r<2)continue;const c=gl[r];if(!c||c[0]==null||!c[1])continue;const v=String(c[0]).trim(),code=refCode(String(c[1]).trim().split(/\s+/)[0]);(allow[v]=allow[v]||[]).includes(code)||allow[v].push(code)}
+  /* إعدادات كل مخالفة + قوائم المرفقات + الإعدادات العامة */
+  const gs=await grid(REF_SHEETS.set),viol={},att={none:[],rate:[],hyd:[],brk:[]},cfg={};
+  for(const r of Object.keys(gs).map(Number).sort((a,b)=>a-b)){if(r<2)continue;const c=gs[r];if(!c)continue;
+    if(c[0]!=null&&c[1]){const v=String(c[0]).trim();viol[v]={name:String(c[1]).trim(),method:String(c[2]||"").trim(),desc:String(c[3]||"").trim(),row:Number(c[4])||null,ref:String(c[5]||"").trim(),pages:refPagesOf(c[5])}}
+    if(c[19]&&c[20]!=null)cfg[String(c[19]).trim()]=c[20];
+    [["none",22],["rate",23],["hyd",24],["brk",25]].forEach(([k,i])=>{if(c[i])att[k].push(String(c[i]).trim())})}
+  /* المقاول */
+  const gc=await grid(REF_SHEETS.contract);let contractor="";for(const r in gc){const c=gc[r];if(c&&String(c[1]||"").trim()==="المقاول"){contractor=String(c.slice(2).find(x=>x)||"").trim();break}}
+  /* صور صفحات العقد المختومة: كل صورة تحت عنوان «جدول الأسعار المختوم (أ/ب) … صفحة N» */
+  const gp=await grid(REF_SHEETS.pages),titles=[];
+  for(const r in gp){const c=gp[r];const s=c&&c.find(x=>typeof x==="string"&&/صفحة\s*\d+/.test(x));if(s){const t=refTbl(s),n=+(s.match(/صفحة\s*(\d+)/)||[])[1];if(t&&n)titles.push({row:+r,key:t+"-"+n,title:s.trim()})}}
+  titles.sort((a,b)=>a.row-b.row);
+  const sp=find(REF_SHEETS.pages),spRels=await rd(sp.replace(/worksheets\/(sheet\d+\.xml)$/,"worksheets/_rels/$1.rels"));
+  const dPath=((spRels.match(/Target="([^"]*drawings\/drawing\d+\.xml)"/)||[])[1]||"").replace(/^\.\.\//,"xl/").replace(/^\/xl\//,"xl/");
+  const images=[],pages={};
+  if(dPath){const dx=await rd(dPath),drel=await rd(dPath.replace(/drawings\/(drawing\d+\.xml)$/,"drawings/_rels/$1.rels")),med={};
+    for(const m of drel.matchAll(/<Relationship\b[^>]*>/g)){const id=(m[0].match(/Id="([^"]+)"/)||[])[1],t=(m[0].match(/Target="([^"]+)"/)||[])[1];if(id&&t)med[id]=t.replace(/^\.\.\//,"xl/").replace(/^\/xl\//,"xl/")}
+    for(const m of dx.matchAll(/<xdr:(?:twoCellAnchor|oneCellAnchor)[\s\S]*?<\/xdr:(?:twoCellAnchor|oneCellAnchor)>/g)){
+      const row=+((m[0].match(/<xdr:from>[\s\S]*?<xdr:row>(\d+)<\/xdr:row>/)||[])[1])+1,emb=(m[0].match(/r:embed="([^"]+)"/)||[])[1];if(!emb||!med[emb])continue;
+      let t=null;for(const x of titles)if(x.row<=row)t=x;if(!t||pages[t.key])continue;
+      const ext=(med[emb].split(".").pop()||"").toLowerCase();const bytes=await zip.file(med[emb]).async("uint8array");
+      pages[t.key]={title:t.title,row:t.row,ext:ext==="png"?"png":"jpg"};images.push({key:t.key,ext:pages[t.key].ext,bytes})}}
+  if(!images.length)throw new Error("لم أجد صور صفحات العقد المختومة داخل الملف");
+  const data={ver:1,built:new Date().toISOString(),contractor,contract:{no:"",start:"",end:""},items,allow,viol,att,cfg,pages};
+  return{data,images,stats:{items:Object.keys(items).length,viol:Object.keys(viol).length,pages:images.length,allow:Object.keys(allow).length}};
+}
+
 /* بيانات المنصة المحمية: محفوظة في التخزين الخاص (Supabase) ولا تُقرأ إلا بعد تسجيل الدخول */
 const PLATFORM_FILES={boq:{path:"platform/unified-boq.json",label:"بيانات جدول الكميات الموحد (البنود والأسعار)",accept:".json",type:"application/json",hint:"ملف unified-boq.json"},
   tpl:{path:"platform/unified-tpl.xlsx",label:"قالب Excel الرسمي للنموذج الموحد",accept:".xlsx",type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",hint:"ملف unified-tpl.xlsx"}};
@@ -2138,6 +2205,19 @@ function uniEnsureData(){
 }
 const UB=()=>window.UNIFIED_BOQ;
 const uniV=()=>UB()?.violations||[];
+/* ===== الملف المرجعي المعتمد: العقد وصفحاته المختومة (platform/contract.json + platform/stamped/*.jpg) ===== */
+let UCON=null,uconLoading=null;
+function uniLoadCon(force){if(UCON&&!force)return Promise.resolve(UCON);
+  if(!uconLoading||force)uconLoading=sb.storage.from("cost-docs").download("platform/contract.json").then(async r=>{if(r.error||!r.data)return null;UCON=JSON.parse(await r.data.text());return UCON}).catch(()=>null).finally(()=>{if(!UCON)uconLoading=null});
+  return uconLoading}
+const uniSheets=band=>String(UB()?.bands?.[band]?.sheet||"").split("+").filter(Boolean);
+const uniRef=code=>UCON?.items?.[code]||null;
+const uniPgKey=r=>r&&r.t&&r.pg?r.t+"-"+r.pg:"";
+const uniPgLabel=k=>{const[t,n]=String(k).split("-");return`جدول (${t==="A"?"أ":"ب"}) – ص${n}`};
+function uniConViol(band){const sh=uniSheets(band);if(!UCON||!sh.length)return null;const v=sh.map(x=>UCON.viol[x]).filter(Boolean);if(!v.length)return null;
+  return{name:v[0].name,method:v[0].method,desc:v.map(x=>x.desc).filter(Boolean)[0]||"",pages:[...new Set(v.flatMap(x=>x.pages||[]))],ref:v.map(x=>x.ref).filter(Boolean).join("، ")}}
+function uniAllowed(band){const sh=uniSheets(band);if(!UCON||!sh.length)return null;const a=new Set();sh.forEach(x=>(UCON.allow[x]||[]).forEach(c=>a.add(c)));return a.size?a:null}
+const uniKeyCode=k=>{const it=uniItem(k);return it?it.code:""};
 function uniCatalog(band){const b=UB()?.bands?.[String(band)];return b||null}
 /* مفتاح البند: "b:رقم" لبنود المخالفة، "g:رقم" للبنود العامة */
 function uniItem(k){if(!k)return null;const[t,i]=k.split(":");const band=U.info.band;
@@ -2185,7 +2265,8 @@ function uniCompute(){
   const unk=!L.known;
   c.months=L.cat==="سكني"?6:12;
   c.wRate=UNI_WATER;c.sRate=UNI_SEWER;
-  if(L.method==="rate"){
+  if(L.method==="none"){c.m3=0;c.days=0;c.start="";c.end=""}
+  else if(L.method==="rate"){
     if(!L.rcat||!uniRates().some(r=>r.name===L.rcat))L.rcat=uniRates()[0]?.name||"";
     /* معدل استهلاك الفئة الشهري × 6 ريال (أعلى شريحة) × عدد الأشهر — المدة القياسية: 6 أشهر سكني، 12 شهراً تجاري وحكومي */
     const R=uniRate(L.rcat),MX=String(L.rcat||"").startsWith("سكني")?6:12;c.R=R;c.maxM=MX;c.end=L.end;
@@ -2213,7 +2294,7 @@ function uniCompute(){
       c.m3=c.area*num(L.vel)*c.hrs*3600;
     }
   }
-  c.water=c.m3*c.wRate;c.sewer=L.sewer?c.m3*c.sRate:0;c.loss=c.water+c.sewer;
+  c.water=L.wOff?0:c.m3*c.wRate;c.sewer=L.sewer?c.m3*c.sRate:0;c.loss=c.water+c.sewer;
   c.sub=c.repair+c.loss;c.vat=U.vat?c.sub*0.15:0;c.total=c.sub+c.vat;
   return c;
 }
@@ -2221,8 +2302,9 @@ function uniCompute(){
 function uniOpts(list,cur,ph){return(ph!=null?`<option value="">${esc(ph)}</option>`:"")+list.map(x=>`<option${x===cur?" selected":""}>${esc(x)}</option>`).join("")}
 function uniBandOpts(){return`<option value="">— اختر بند المخالفة —</option>`+uniV().map((v,i)=>{const n=i+1,has=!!uniCatalog(n);return`<option value="${n}"${String(n)===String(U.info.band)?" selected":""}>${n} - ${esc(v)}${has?"":" (لا يوجد جدول كميات)"}</option>`}).join("")}
 function uniItemOpts(cur){
-  const c=uniCatalog(U.info.band);let h=`<option value="">— اختر البند —</option>`;
-  const grp=(items,pfx,label)=>{let last=null,o="";uniIdx(items).forEach(i=>{const it=items[i];if(it.x&&pfx+":"+i!==cur)return;const g=it.g||label;if(g!==last){if(last!==null)o+="</optgroup>";o+=`<optgroup label="${esc(g)}">`;last=g}
+  const c=uniCatalog(U.info.band);let h=`<option value="">— اختر البند —</option>`;const AL=uniAllowed(U.info.band);
+  const grp=(items,pfx,label)=>{let last=null,o="";uniIdx(items).forEach(i=>{const it=items[i];if(it.x&&pfx+":"+i!==cur)return;
+      if(AL&&pfx+":"+i!==cur&&!AL.has(pfx==="g"?"ع-"+(i+1):uniCode(c,i)))return;const g=it.g||label;if(g!==last){if(last!==null)o+="</optgroup>";o+=`<optgroup label="${esc(g)}">`;last=g}
       const k=pfx+":"+i;o+=`<option value="${k}"${k===cur?" selected":""}>${esc(it.d.length>110?it.d.slice(0,110)+"…":it.d)} — ${it.p!=null?fmt(it.p)+" ريال/"+esc(it.u):"غير مسعّر"}</option>`});return o+(last!==null?"</optgroup>":"")};
   if(c)h+=grp(c.items,"b",c.title||"بنود المخالفة");
   h+=grp(UB().general.items.map(x=>({...x,g:"بنود عامة مساندة"+(x.g?" — "+x.g:"")})),"g","بنود عامة مساندة");
@@ -2302,7 +2384,7 @@ function uniRender(){
   <section class="block"><h2><span class="n">3</span>المنفعة المفقودة</h2>
     <div class="body">
       <div class="grid">
-        ${uniField("طريقة الاحتساب","lb.method",{sel:[["rate","حسب معدل الفئة (سكني / تجاري / حكومي)"],["break","كسر — حسب سرعة التدفق وقطر الأنبوب"],["hyd","منشأة تشكل المياه عنصراً أساسياً في نشاطها — المقطع × سرعة التدفق × زمن الضخ (م 37/5)"],["cons","حسب الاستهلاك التقديري (أقصى المنفعة)"]].filter(([v])=>v!=="cons"||L.method===v).map(([v,t])=>`<option value="${v}"${L.method===v?" selected":""}>${t}</option>`).join(""),full:1})}
+        ${uniField("طريقة الاحتساب","lb.method",{sel:[["none","لا تُحتسب منفعة مفقودة لهذه المخالفة (حسب الإعدادات المعتمدة)"],["rate","حسب معدل الفئة (سكني / تجاري / حكومي)"],["break","كسر — حسب سرعة التدفق وقطر الأنبوب"],["hyd","منشأة تشكل المياه عنصراً أساسياً في نشاطها — المقطع × سرعة التدفق × زمن الضخ (م 37/5)"],["cons","حسب الاستهلاك التقديري (أقصى المنفعة)"]].filter(([v])=>v!=="cons"||L.method===v).map(([v,t])=>`<option value="${v}"${L.method===v?" selected":""}>${t}</option>`).join(""),full:1})}
         ${L.method!=="break"?`${uniField("مدة المخالفة","lb.known",{sel:`<option value="1"${L.known?" selected":""}>معلوم المدة</option><option value="0"${!L.known?" selected":""}>غير معلوم المدة</option>`})}
           ${L.method==="rate"?uniField("الفئة","lb.rcat",{sel:uniOpts(uniRates().map(r=>r.name),L.rcat)}):L.method==="cons"?uniField("الفئة","lb.ccat",{sel:uniOpts((UB().maxBenefit||[]).map(x=>x.cat),L.ccat)}):uniField("فئة المخالف","lb.cat",{sel:uniOpts(UNI_CATS,L.cat)})}
           ${L.known?uniField("تاريخ بداية المخالفة","lb.start",{type:"date"}):""}
@@ -2324,7 +2406,7 @@ function uniRender(){
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
         ${U.status!=="معتمد"?`<button class="btn" type="button" id="uSaveDraft">حفظ مسودة</button>`:""}
         ${U.status!=="معتمد"||isAdmin?`<button class="btn solid" type="button" id="uApprove">${U.status==="معتمد"?"حفظ التعديلات وتحميل PDF":"اعتماد وتحميل PDF"}</button>`:""}
-        <button class="btn" type="button" id="uPdf">${U.status==="معتمد"?"تحميل PDF":"معاينة PDF"}</button>
+        <button class="btn" type="button" id="uPdf">${U.status==="معتمد"?"إصدار نموذج تكاليف الإصلاح والمنفعة المفقودة":"معاينة PDF"}</button>
         <button class="btn" type="button" id="uXls">تصدير Excel (القالب الرسمي)</button>
         ${U.id&&(U.status!=="معتمد"||isAdmin)?`<button class="btn danger" type="button" id="uDel">حذف النموذج</button>`:""}
         <button class="btn ghost" type="button" id="uReset">نموذج جديد</button>
@@ -2376,6 +2458,7 @@ function uniBind(){
   $("#uReset").onclick=()=>{if(!U.id&&!confirm("بدء نموذج جديد ومسح البيانات الحالية؟"))return;U=uniBlank();uniSave();uniRender();window.scrollTo(0,0)};
   if($("#uSaveDraft"))$("#uSaveDraft").onclick=async e=>{e.target.disabled=true;if(await uniSaveRec("مسودة"))toast("تم حفظ المسودة في سجل النماذج");uniRender()};
   if($("#uApprove"))$("#uApprove").onclick=async e=>{const c=uniCompute(),m=uniMissing(c);if(m.length){toast("أكمل البيانات أولاً: "+m.join("، "),5000);return}
+    await uniLoadCon();const ie=uniIssueCheck(c,uniPlan(c));if(ie.length){alert("لا يمكن اعتماد وإصدار النموذج قبل معالجة ما يلي:\n\n• "+ie.join("\n• "));return}
     e.target.disabled=true;if(await uniSaveRec("معتمد")){toast("تم اعتماد النموذج");uniRender();await uniPdf(true)}else uniRender()};
   if($("#uDel"))$("#uDel").onclick=async()=>{if(!confirm("حذف هذا النموذج نهائياً من السجل؟"))return;
     const {error}=await sb.from("cost_calculations").delete().eq("id",U.id);if(error){toast("تعذر الحذف: "+error.message,5000);return}
@@ -2398,7 +2481,9 @@ function uniRecalc(){
     <div class="line"><span>المعدات</span><b>${fmt(c.eq)}</b></div><div class="line"><span>قطع الغيار والتمديدات</span><b>${fmt(c.pt)}</b></div>
     <div class="line" style="border-top:1px solid var(--line);margin-top:4px;padding-top:6px"><span><b>تكاليف الإصلاح</b></span><b>${fmt(c.repair)} ريال</b></div>`;
   let lines="";
-  if(L.method==="rate"){
+  if(L.method==="none"){
+    lines=`<div class="rule">لا تُحتسب منفعة مفقودة لهذه المخالفة حسب «القوائم والإعدادات» في الملف المرجعي المعتمد — المنفعة المفقودة = صفر.</div>`;
+  }else if(L.method==="rate"){
     const R=c.R;
     lines=`<div class="line"><span>فترة الاحتساب</span><b>${c.start?dmy(c.start):"—"} ← ${c.end?dmy(c.end):"—"}${!L.known?` (غير معلوم المدة: ${c.maxM===6?"6 أشهر":"12 شهراً"} للفئة)`:""}</b></div>
       <div class="line"><span>عدد أيام المخالفة</span><b>${c.days||0} يوم</b></div>
@@ -2430,11 +2515,11 @@ function uniRecalc(){
 }
 function uniMissing(c){const I=U.info,m=[];if(!I.no)m.push("رقم المخالفة");if(!c.repair&&uniCatalog(I.band))m.push("بنود تكاليف الإصلاح");if(!I.name)m.push("اسم المخالف");if(!I.band)m.push("نوع المخالفة");if(!I.date)m.push("التاريخ");
   if(U.boq.some(r=>{const it=uniItem(r.k);return it&&it.p==null&&!num(r.p)}))m.push("سعر البنود غير المسعّرة");
-  if(U.lb.method==="break"){if(!c.hours)m.push("تاريخ ووقت الكسر والإقفال")}else if(!c.days)m.push("تواريخ المخالفة");
+  if(U.lb.method==="none"){}else if(U.lb.method==="break"){if(!c.hours)m.push("تاريخ ووقت الكسر والإقفال")}else if(!c.days)m.push("تواريخ المخالفة");
   return m}
 async function uniLookup(raw){
   let no=String(raw||"").trim().toUpperCase();if(/^\d+$/.test(no))no="SWA-"+no;if(!/^SWA-\d+$/.test(no)){toast("أدخل رقم زيارة صحيح");return}
-  const {data,error}=await sb.from("cost_visits").select("data").eq("visit_no",no).maybeSingle();
+  const [{data,error}]=await Promise.all([sb.from("cost_visits").select("data").eq("visit_no",no).maybeSingle(),uniLoadCon()]);
   if(error){toast("تعذر البحث في الملف الشامل",4000);return}
   /* رقم مخالفة جديد = نموذج جديد: تُمسح كل البيانات السابقة وتُعبأ فقط مما في الملف الشامل (الفارغ يبقى فارغاً) */
   {const keep={sign:U.sign,agr:U.info.agr};U=uniBlank();U.sign=keep.sign;U.info.agr=keep.agr||"";U.info.ptype="";}
@@ -2567,28 +2652,103 @@ async function attachStamped(formBlob,c){
     return{blob,note:missing.length?"لم يُرفق: "+missing.join("، ")+" — ارفعه من إدارة النظام ← المستندات والمرفقات":added?`أُرفق جدول الكميات المختوم (${added} صفحة)`:""};
   }catch(e){return{blob:formBlob,note:"تعذر إرفاق جدول الكميات المختوم: "+(e.message||e)}}
 }
+/* ===== الإصدار الموحد: النموذج ← سند الأسعار التعاقدية ← صفحات العقد المختومة للمخالفة ← صفحات البنود المساندة (بدون تكرار) ← قائمة المرفقات ===== */
+const STAMP_IMG={};
+async function stampImg(key){if(STAMP_IMG[key])return STAMP_IMG[key];const pg=UCON?.pages?.[key];if(!pg)return null;
+  const {data,error}=await sb.storage.from(DOC_BUCKET).download(`platform/stamped/${key}.${pg.ext||"jpg"}`);if(error||!data)return null;
+  return STAMP_IMG[key]={bytes:new Uint8Array(await data.arrayBuffer()),ext:pg.ext||"jpg"}}
+/* خطة المستندات: صفحات المخالفة الإلزامية أولاً، ثم صفحات البنود غير المشمولة، دون تكرار */
+function uniPlan(c){const V=uniConViol(U.info.band);
+  const lines=c.lines.map(x=>{const ref=uniRef(x.it.code);return{...x,ref,pk:uniPgKey(ref)}});
+  const vp=V?V.pages.slice():[],ip=[];lines.forEach(l=>{if(l.pk&&!vp.includes(l.pk)&&!ip.includes(l.pk))ip.push(l.pk)});
+  return{V,lines,vp,ip,all:[...vp,...ip]}}
+const UNI_ATT_KEY={none:"none",rate:"rate",cons:"rate",hyd:"hyd",break:"brk"};
+const UNI_METHOD_TXT={none:"بدون منفعة مفقودة",rate:"معادلة المثيل (معدل الفئة)",cons:"معادلة المثيل (معدل الفئة)",hyd:"معادلة الأنبوب",break:"معادلة الأنبوب – كسر"};
+const uniAttList=()=>(UCON?.att?.[UNI_ATT_KEY[U.lb.method]||"rate"]||[]).filter(Boolean);
+/* ضوابط التحقق قبل الإصدار */
+function uniIssueCheck(c,P){const e=[],I=U.info;
+  if(!UCON)return["الملف المرجعي المعتمد غير مرفوع — يرفعه مدير النظام من: إدارة النظام ← المستندات والمرفقات"];
+  if(!P.V)e.push("نوع المخالفة غير مرتبط بالملف المرجعي المعتمد");
+  if(!P.lines.length&&uniCatalog(I.band))e.push("لا توجد بنود إصلاح في الجدول");
+  const AL=uniAllowed(I.band),seen={};
+  P.lines.forEach(l=>{const code=l.it.code;
+    if(seen[l.r.k])e.push(`البند ${code} مكرر في الجدول`);seen[l.r.k]=1;
+    if(!l.ref)e.push(`البند ${code} غير موجود في جدول الأسعار المعتمد`);
+    else{if(l.ref.p!=null&&Math.abs(num(l.p)-num(l.ref.p))>0.001)e.push(`سعر البند ${code} (${fmt(l.p)}) لا يطابق السعر التعاقدي (${fmt(l.ref.p)})`);
+      if(!l.pk||!UCON.pages[l.pk])e.push(`البند ${code} غير مرتبط بصفحة عقد مختومة`)}
+    if(AL&&!AL.has(code))e.push(`البند ${code} غير مسموح لنوع المخالفة المختار`);
+    if(!(l.q>0))e.push(`كمية البند ${code} غير صحيحة`)});
+  P.vp.forEach(k=>{if(!UCON.pages[k])e.push(`صفحة العقد المختومة ${uniPgLabel(k)} الخاصة بالمخالفة غير متوفرة`)});
+  if(Math.abs(P.lines.reduce((a,l)=>a+l.t,0)-c.boqRaw)>0.01)e.push("إجمالي البنود لا يطابق مجموع الكميات × الأسعار");
+  const C=UCON.contract||{};
+  if(!C.start||!C.end)e.push("تواريخ سريان العقد غير مدخلة — يدخلها مدير النظام من: إدارة النظام ← المستندات والمرفقات");
+  else if(!I.date)e.push("تاريخ المخالفة غير مدخل للتحقق من سريان العقد");
+  else if(I.date<C.start||I.date>C.end)e.push(`العقد غير ساري بتاريخ المخالفة (${dmy(I.date)}) — السريان من ${dmy(C.start)} إلى ${dmy(C.end)}`);
+  return[...new Set(e)]}
+function uniContractOk(){const C=UCON?.contract||{},d=U.info.date;return!!(C.start&&C.end&&d&&d>=C.start&&d<=C.end)}
+function uniBondHtml(c,P){const I=U.info,C=UCON?.contract||{},V=P.V||{};
+  const rows=P.lines.map((l,i)=>`<tr>${td(i+1)}${td(esc(l.it.code),{c:"b"})}${td(esc(l.ref?.grp||""),{c:"wrap",st:"font-size:8.5px;white-space:normal"})}${td(esc(l.ref?.d||l.it.d),{c:"wrap r",st:"font-size:9px;white-space:normal;text-align:right"})}${td(esc(l.ref?.u||l.it.u),{c:"wrap",st:"white-space:normal"})}${td(fmt(l.p))}${td(l.q)}${td(fmt(l.t),{c:"b"})}${td(esc(l.pk?uniPgLabel(l.pk):"—"))}</tr>`).join("");
+  return`<div class="sheet" style="min-height:0"><table><colgroup><col style="width:3%"><col style="width:6%"><col style="width:13%"><col style="width:36%"><col style="width:9%"><col style="width:8%"><col style="width:5%"><col style="width:9%"><col style="width:11%"></colgroup>
+<tr>${td("سند الأسعار التعاقدية – إثبات تكاليف الإصلاح",{cs:9,c:"ye big"})}</tr>
+<tr>${td("المقاول",{cs:2,c:"lb"})}${td(esc(UCON?.contractor||""),{cs:7,c:"r wrap",st:"white-space:normal;text-align:right"})}</tr>
+<tr>${td("رقم العقد / الاتفاقية",{cs:2,c:"lb"})}${td(esc(C.no||"—"),{cs:2})}${td("بداية السريان",{c:"lb"})}${td(C.start?dmy(C.start):"—")}${td("نهاية السريان",{cs:2,c:"lb"})}${td(C.end?dmy(C.end):"—")}</tr>
+<tr>${td("نوع المخالفة",{cs:2,c:"lb"})}${td(esc((I.band?I.band+" - ":"")+(uniV()[+I.band-1]||V.name||"")),{cs:4,c:"r wrap",st:"white-space:normal;text-align:right"})}${td("رقم المخالفة",{c:"lb"})}${td(esc(I.no),{cs:2})}</tr>
+<tr>${td("اسم المخالف",{cs:2,c:"lb"})}${td(esc(I.name),{cs:4,c:"r"})}${td("تاريخ المخالفة",{c:"lb"})}${td(dmy(I.date),{cs:2})}</tr>
+<tr>${td("حالة العقد بتاريخ المخالفة",{cs:2,c:"lb"})}${td(uniContractOk()?"ساري بتاريخ المخالفة ✔":"غير ساري / تواريخ السريان غير مدخلة ✖",{cs:7,c:"b"})}</tr>
+<tr>${td("وصف البند في العقد",{cs:2,c:"lb"})}${td(esc(V.desc||""),{cs:7,c:"r wrap",st:"font-size:9px;white-space:normal;text-align:right"})}</tr>
+<tr>${td("المرجع التعاقدي للمخالفة",{cs:2,c:"lb"})}${td(esc(V.ref||P.vp.map(uniPgLabel).join("، ")),{cs:7,c:"r"})}</tr>
+<tr>${["م","رمز البند","القسم / المجموعة","وصف البند كما في جدول الأسعار","الوحدة","السعر بالعقد","الكمية","الإجمالي","المرجع (الصفحة المختومة)"].map(x=>td(x,{c:"gd wrap",st:"white-space:normal"})).join("")}</tr>
+${rows||`<tr>${td("لا توجد بنود",{cs:9})}</tr>`}
+${U.emerg?`<tr>${td("تنفيذ طارئ / خارج أوقات الدوام (+"+(UB()?.emergencyPct||40)+"%) — ع-27",{cs:7,c:"r"})}${td(fmt(c.emerg),{c:"b"})}${td(esc(uniRef("ع-27")?uniPgLabel(uniPgKey(uniRef("ع-27"))):"—"))}</tr>`:""}
+<tr>${td("تكاليف الإصلاح المعتمدة حسب العقد (ريال)",{cs:7,c:"gn"})}${td(fmt(c.boq),{c:"gn"})}${td("",{c:"gn"})}</tr>
+<tr>${td("الصفحات المختومة المرفقة بهذا السند (بالترتيب): "+esc(P.all.map(uniPgLabel).join("، "))+" — جدول (أ): بنود إصلاح المخالفات، جدول (ب): البنود المساندة والعدادات والمرافق. صور الصفحات مرفقة كما هي دون تعديل.",{cs:9,c:"r wrap",st:"font-size:9px;white-space:normal;text-align:right"})}</tr>
+<tr>${td("معدّ النموذج",{cs:3,c:"lb"})}${td("مسؤول خدمات العملاء",{cs:3,c:"lb"})}${td("مسؤول التشغيل والصيانة",{cs:3,c:"lb"})}</tr>
+<tr>${td(esc(U.sign?.cs||""),{cs:3,st:"height:30px"})}${td("التوقيع: ....................",{cs:3})}${td("التوقيع: ....................",{cs:3})}</tr>
+</table></div>`}
+function uniAttHtml(c,P){const I=U.info,L=uniAttList();
+  return`<div class="sheet" style="min-height:0"><table><colgroup><col style="width:6%"><col style="width:70%"><col style="width:24%"></colgroup>
+<tr>${td("المرفقات المطلوبة للمخالفة",{cs:3,c:"ye big"})}</tr>
+<tr>${td("رقم المخالفة: "+esc(I.no)+" — نوع المخالفة: "+esc((I.band?I.band+" - ":"")+(uniV()[+I.band-1]||"")),{cs:3,c:"r wrap",st:"white-space:normal;text-align:right"})}</tr>
+<tr>${td("طريقة المنفعة المفقودة: "+esc(UNI_METHOD_TXT[U.lb.method]||""),{cs:3,c:"r b"})}</tr>
+<tr>${["#","المرفق","الحالة"].map(x=>td(x,{c:"gd"})).join("")}</tr>
+${L.map((a,i)=>`<tr>${td(i+1)}${td(esc(a),{c:"r wrap",st:"white-space:normal;text-align:right"})}${td("☐ مرفق&nbsp;&nbsp;&nbsp;☐ غير مرفق")}</tr>`).join("")||`<tr>${td("لا توجد قائمة مرفقات في الملف المرجعي",{cs:3})}</tr>`}
+<tr>${td("صفحات العقد المختومة المرفقة في هذا الملف: "+esc(P.all.map(uniPgLabel).join("، ")||"—"),{cs:3,c:"r wrap",st:"white-space:normal;text-align:right"})}</tr>
+</table></div>`}
+async function uniSheetsToPdf(els,pdf){for(let i=0;i<els.length;i++){
+  const cv=await html2canvas(els[i],{scale:2.3,backgroundColor:"#ffffff",logging:false,windowWidth:1123});
+  if(pdf.__n)pdf.addPage("a4","landscape");pdf.__n=(pdf.__n||0)+1;
+  const r=Math.min(297/cv.width,210/cv.height),w=cv.width*r,h=cv.height*r;
+  pdf.addImage(cv.toDataURL("image/jpeg",0.93),"JPEG",(297-w)/2,h<180?8:(210-h)/2,w,h)}}
 async function uniPdf(skipCheck){
   const c=uniCompute(),miss=uniMissing(c);
-  if(!skipCheck&&miss.length&&!confirm("بيانات ناقصة: "+miss.join("، ")+"\nإصدار PDF على أي حال؟"))return;
-  const host=$("#sheetHost");host.innerHTML=uniSheetHtml(c)+(c.lines.length?`<div style="height:20px"></div>`+uniDetailHtml(c):"");
-  if(!window.html2canvas||!window.jspdf){window.print();setTimeout(()=>host.innerHTML="",1000);return}
-  const b=$("#uPdf");b.disabled=true;toast("جاري تجهيز ملف PDF…",8000);
+  await uniLoadCon();const P=uniPlan(c),errs=uniIssueCheck(c,P),final=U.status==="معتمد";
+  if(errs.length){
+    if(final){alert("لا يمكن إصدار نموذج تكاليف الإصلاح والمنفعة المفقودة قبل معالجة ما يلي:\n\n• "+errs.join("\n• "));return}
+    if(!confirm("النموذج غير مكتمل للإصدار النهائي:\n\n• "+errs.join("\n• ")+"\n\nمعاينة كمسودة بما هو متوفر؟"))return}
+  else if(!skipCheck&&miss.length&&!confirm("بيانات ناقصة: "+miss.join("، ")+"\nالمتابعة؟"))return;
+  const host=$("#sheetHost");
+  if(!window.html2canvas||!window.jspdf){host.innerHTML=uniSheetHtml(c)+uniBondHtml(c,P)+uniAttHtml(c,P);window.print();setTimeout(()=>host.innerHTML="",1000);return}
+  const b=$("#uPdf");if(b)b.disabled=true;toast("جاري إصدار الملف الموحد…",9000);
   try{
     try{await document.fonts.ready}catch(e){}
-    const pdf=new window.jspdf.jsPDF({orientation:"landscape",unit:"mm",format:"a4"});
-    const pages=[...host.querySelectorAll(".sheet")];
-    for(let i=0;i<pages.length;i++){
-      const cv=await html2canvas(pages[i],{scale:2.3,backgroundColor:"#ffffff",logging:false,windowWidth:1123});
-      if(i)pdf.addPage("a4","landscape");
-      const r=Math.min(297/cv.width,210/cv.height),w=cv.width*r,h=cv.height*r;
-      pdf.addImage(cv.toDataURL("image/jpeg",0.93),"JPEG",(297-w)/2,i?8:(210-h)/2,w,h);
-    }
-    pdf.setProperties({title:"تكاليف الإصلاح والمنفعة المفقودة - "+(U.info.no||"")});
-    const att=await attachStamped(pdf.output("blob"),c);
-    showPdf(att.blob,`حساب التكاليف الموحد - ${String(U.info.no||"نموذج").trim()}.pdf`.replace(/[\\/:*?"<>|]/g,"-"));
-    if(att.note)toast(att.note,6000);
-  }catch(err){toast("تعذر إنشاء PDF: "+(err?.message||err),6000)}
-  finally{b.disabled=false;host.innerHTML=""}
+    host.innerHTML=uniSheetHtml(c)+`<div style="height:20px"></div>`+uniBondHtml(c,P)+`<div style="height:20px"></div>`+uniAttHtml(c,P);
+    const sh=[...host.querySelectorAll(".sheet")],attEl=sh.pop();
+    const main=new window.jspdf.jsPDF({orientation:"landscape",unit:"mm",format:"a4"});await uniSheetsToPdf(sh,main);
+    const attPdf=new window.jspdf.jsPDF({orientation:"landscape",unit:"mm",format:"a4"});await uniSheetsToPdf([attEl],attPdf);
+    await ensurePdfLib();const {PDFDocument}=window.PDFLib;
+    const out=await PDFDocument.load(main.output("arraybuffer"));const missing=[];
+    for(const k of P.all){const im=await stampImg(k);if(!im){missing.push(uniPgLabel(k));continue}
+      const img=im.ext==="png"?await out.embedPng(im.bytes):await out.embedJpg(im.bytes);
+      const land=img.width>img.height,W=land?841.89:595.28,H=land?595.28:841.89,s=Math.min((W-24)/img.width,(H-24)/img.height);
+      const pg=out.addPage([W,H]);pg.drawImage(img,{x:(W-img.width*s)/2,y:(H-img.height*s)/2,width:img.width*s,height:img.height*s})}
+    if(missing.length&&final)throw new Error("تعذر تحميل صفحات العقد المختومة: "+missing.join("، "));
+    const ap=await PDFDocument.load(attPdf.output("arraybuffer"));(await out.copyPages(ap,ap.getPageIndices())).forEach(p=>out.addPage(p));
+    out.setTitle("نموذج تكاليف الإصلاح والمنفعة المفقودة - "+(U.info.no||""));
+    const blob=new Blob([await out.save()],{type:"application/pdf"});
+    showPdf(blob,`نموذج تكاليف الإصلاح والمنفعة المفقودة - ${String(U.info.no||"نموذج").trim()}.pdf`.replace(/[\\/:*?"<>|]/g,"-"));
+    toast(`✓ الملف الموحد: النموذج + سند الأسعار + ${P.all.length-missing.length} صفحة عقد مختومة + قائمة المرفقات`+(missing.length?` — لم تتوفر: ${missing.join("، ")}`:""),7000);
+  }catch(err){toast("تعذر إصدار الملف: "+(err?.message||err),7000)}
+  finally{if(b)b.disabled=false;host.innerHTML=""}
 }
 /* ---------- Excel على القالب الرسمي ---------- */
 const uniSerial=d=>d?Math.round((new Date(d+"T00:00:00Z")-Date.UTC(1899,11,30))/864e5):"";
@@ -2633,7 +2793,7 @@ async function uniExcel(){
 }
 async function showUnified(){
   if(!U)U=uniLoadDraft();
-  Promise.all([uniLoadTpl(),loadStaff()]).then(()=>{if(!$("#tab-unified").hidden&&U&&UB())uniRender()});
+  Promise.all([uniLoadTpl(),loadStaff(),uniLoadCon()]).then(()=>{if(!$("#tab-unified").hidden&&U&&UB())uniRender()});
   if(!UB()){uniRender();try{await uniEnsureData()}catch(e){$("#tab-unified").innerHTML=`<section class="block"><div class="body"><div class="rule warn">${esc(e.message)} — حدّث الصفحة.</div></div></section>`;return}}
   uniRender();
 }
@@ -2848,6 +3008,41 @@ async function showDocs(){
   renderDocs();
 }
 function docSize(b){return b>1048576?(b/1048576).toFixed(1)+" م.ب":Math.max(1,Math.round(b/1024))+" ك.ب"}
+/* ===== إدارة الملف المرجعي: رفعه مرة واحدة يحدّث البنود ومراجعها وصفحات العقد المختومة وقوائم المرفقات ===== */
+async function renderRefBox(){const box=$("#refBox");if(!box)return;await uniLoadCon(true);const R=UCON;
+  const st=R?`<span class="status a">مفعّل ✓</span> <span class="hint">آخر تحديث ${dmy(String(R.built||"").slice(0,10))} — ${Object.keys(R.items||{}).length} بند، ${Object.keys(R.viol||{}).length} مخالفة، ${Object.keys(R.pages||{}).length} صفحة مختومة</span>`:'<span class="status d">غير مرفوع — لن يُسمح بإصدار النموذج النهائي قبل رفعه</span>';
+  const C=R?.contract||{};
+  box.innerHTML=`<div class="tbl"><table class="t"><tbody>
+    <tr><td style="width:38%">ملف Excel «نموذج تكاليف الإصلاح والمنفعة المفقودة» بجميع صفحاته<div class="hint" style="margin:2px 0 0">يقرأ منه: البنود والأسعار ومراجعها، البنود المسموحة لكل مخالفة، طريقة المنفعة وصفحات العقد لكل مخالفة، قوائم المرفقات، وصور صفحات العقد المختومة كما هي</div></td>
+      <td>${st}<div id="refProg" class="hint"></div></td>
+      <td style="white-space:nowrap">${isAdmin?`<label class="btn solid" style="cursor:pointer">رفع / استبدال<input type="file" accept=".xlsx" id="refUp" hidden></label>`:""}</td></tr></tbody></table></div>
+  ${R?`<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin-top:10px">
+    <label class="f" style="grid-column:1/-1"><span>المقاول (من الملف المرجعي)</span><input class="ro" readonly value="${esc(R.contractor||"")}"></label>
+    <label class="f"><span>رقم العقد / الاتفاقية</span><input id="conNo" value="${esc(C.no||"")}"${isAdmin?"":" readonly"}></label>
+    <label class="f"><span>بداية السريان</span><input id="conStart" type="date" value="${esc(C.start||"")}"${isAdmin?"":" readonly"}></label>
+    <label class="f"><span>نهاية السريان</span><input id="conEnd" type="date" value="${esc(C.end||"")}"${isAdmin?"":" readonly"}></label>
+  </div>${isAdmin?`<div style="margin-top:8px"><button class="btn solid" type="button" id="conSave">حفظ بيانات العقد</button> <span class="hint">تُستخدم للتحقق من سريان العقد بتاريخ المخالفة قبل الإصدار</span></div>`:""}`:""}`;
+  const up=$("#refUp");if(up)up.onchange=()=>refUpload(up.files[0]);
+  const sv=$("#conSave");if(sv)sv.onclick=async()=>{const c={no:$("#conNo").value.trim(),start:$("#conStart").value,end:$("#conEnd").value};
+    if(c.start&&c.end&&c.end<c.start){toast("نهاية السريان قبل بدايته",5000);return}
+    sv.disabled=true;const R2=Object.assign({},UCON,{contract:c});
+    const {error}=await sb.storage.from(DOC_BUCKET).upload("platform/contract.json",new Blob([JSON.stringify(R2)],{type:"application/json"}),{contentType:"application/json",upsert:true});
+    sv.disabled=false;if(error){toast("تعذر الحفظ: "+error.message,6000);return}UCON=R2;toast("تم حفظ بيانات العقد ✓")}}
+async function refUpload(f){if(!f)return;const pr=$("#refProg"),say=t=>{if(pr)pr.textContent=t};
+  try{say("جاري قراءة الملف…");if(!window.JSZip)throw new Error("مكتبة قراءة Excel غير محمّلة — حدّث الصفحة");
+    const r=await refParse(await f.arrayBuffer(),window.JSZip);
+    const bad=Object.values(r.data.items).filter(i=>!r.data.pages[uniPgKey(i)]).map(i=>i.code);
+    if(bad.length&&!confirm(`تنبيه: ${bad.length} بند بدون صفحة مختومة في الملف (${bad.slice(0,5).join("، ")}…). المتابعة؟`)){say("");return}
+    let n=0;const B=r.images;
+    for(let i=0;i<B.length;i+=4){await Promise.all(B.slice(i,i+4).map(async im=>{const ct=im.ext==="png"?"image/png":"image/jpeg";
+      const {error}=await sb.storage.from(DOC_BUCKET).upload(`platform/stamped/${im.key}.${im.ext}`,new Blob([im.bytes],{type:ct}),{contentType:ct,upsert:true});
+      if(error)throw error;n++;say(`جاري رفع صفحات العقد المختومة… ${n} من ${B.length}`)}))}
+    r.data.contract=UCON?.contract||r.data.contract;
+    say("جاري حفظ بيانات الربط…");
+    const {error}=await sb.storage.from(DOC_BUCKET).upload("platform/contract.json",new Blob([JSON.stringify(r.data)],{type:"application/json"}),{contentType:"application/json",upsert:true});
+    if(error)throw error;UCON=r.data;for(const k in STAMP_IMG)delete STAMP_IMG[k];
+    toast(`✓ تم تفعيل الملف المرجعي: ${r.stats.items} بند، ${r.stats.viol} مخالفة، ${r.stats.pages} صفحة مختومة`,7000);renderRefBox();
+  }catch(e){say("");toast("تعذر معالجة الملف: "+(e.message||e),8000)}}
 function renderDocs(msg){
   const by={};DOCS.forEach((d,i)=>(by[d.cat||"أخرى"]=by[d.cat||"أخرى"]||[]).push({...d,i}));
   $("#tab-docs").innerHTML=`<section class="block"><h2>المستندات والمرفقات</h2><div class="body">
@@ -2861,10 +3056,8 @@ function renderDocs(msg){
     <div class="tbl"><table class="t"><thead><tr><th>الملف</th><th>الحالة</th><th></th></tr></thead><tbody>
     ${Object.keys(PLATFORM_FILES).map(k=>`<tr><td>${PLATFORM_FILES[k].label}<div class="hint" style="margin:2px 0 0">${PLATFORM_FILES[k].hint}</div></td><td id="pfSt-${k}"><span class="hint">جاري الفحص…</span></td>
       <td style="white-space:nowrap"><label class="btn" style="cursor:pointer">رفع / استبدال<input type="file" accept="${PLATFORM_FILES[k].accept}" data-pfup="${k}" hidden></label></td></tr>`).join("")}</tbody></table></div>
-    <div class="sub" style="margin-top:16px">جدول الكميات المختوم — يُرفق تلقائياً مع نموذج الحساب الموحد عند الطباعة</div>
-    <div class="tbl"><table class="t"><thead><tr><th>الملف</th><th>الحالة</th><th></th></tr></thead><tbody>
-    ${["a","b"].map(k=>`<tr><td>${STAMPED[k].label}<div class="hint" style="margin:2px 0 0">${k==="a"?"الملف رقم 3 (PDF المختوم للبنود 1-51)":"الملف رقم 5 (PDF المختوم لبقية البنود)"}</div></td><td id="stSt-${k}"><span class="hint">جاري الفحص…</span></td>
-      <td style="white-space:nowrap"><label class="btn" style="cursor:pointer">رفع / استبدال<input type="file" accept="application/pdf" data-stup="${k}" hidden></label></td></tr>`).join("")}</tbody></table></div>
+    <div class="sub" style="margin-top:16px">الملف المرجعي المعتمد — العقد وجداول الأسعار المختومة</div>
+    <div id="refBox"><div class="hint">جاري الفحص…</div></div>
     ${DOCS.length?DOC_CATS.filter(c=>by[c]).map(c=>`<div class="sub" style="margin-top:14px">${c} (${by[c].length})</div>
       <div class="tbl"><table class="t"><thead><tr><th>الملف</th><th>الوصف</th><th>الحجم</th><th>تاريخ الرفع</th><th></th></tr></thead><tbody>
       ${by[c].map(d=>`<tr><td>${esc(d.name)}</td><td>${esc(d.note||"")}</td><td>${docSize(d.size||0)}</td><td>${dmy(String(d.at||"").slice(0,10))}</td>
@@ -2883,6 +3076,7 @@ function renderDocs(msg){
     if(error){renderDocs(docBucketHelp(error.message));return}
     if(k==="boq"){window.UNIFIED_BOQ=null;uniLoading=null}else window.UNIFIED_XLSX_TPL=null;
     toast("تم رفع "+PLATFORM_FILES[k].label);renderDocs()});
+  renderRefBox();
   document.querySelectorAll("[data-stup]").forEach(inp=>inp.onchange=async()=>{const f=inp.files[0],k=inp.dataset.stup;if(!f)return;
     $("#stSt-"+k).innerHTML='<span class="hint">جاري الرفع…</span>';
     const {error}=await sb.storage.from(DOC_BUCKET).upload(STAMPED[k].path,f,{contentType:"application/pdf",upsert:true});
