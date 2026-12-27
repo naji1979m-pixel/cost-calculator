@@ -54,7 +54,17 @@ section.block>h2 .n{display:inline-grid;place-items:center;width:24px;height:24p
 .body{padding:14px 16px}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
 label.f,div.f{display:flex;flex-direction:column;gap:4px;font-size:.84rem;color:var(--ink2)}
-label.f .req{color:var(--warn)}
+label.f .req,div.f .req{color:var(--warn)}
+.vs-list{border:1px solid var(--water);border-radius:8px;background:var(--card);max-height:260px;overflow-y:auto}
+.vs-list button{display:block;width:100%;font:inherit;font-size:.9rem;line-height:1.6;text-align:right;color:var(--ink);background:none;border:0;border-bottom:1px solid var(--line);padding:10px 12px;cursor:pointer}
+.vs-list button:last-child{border-bottom:0}
+.vs-list button.on,.vs-list button:hover{background:var(--water-soft)}
+.vs-box{position:relative;display:block}
+.vs-box .vs-q{padding-left:52px;text-overflow:ellipsis}
+.vs-box::after{content:"▼";position:absolute;left:5px;top:5px;bottom:5px;width:38px;display:grid;place-items:center;font-size:.8rem;color:var(--water);background:var(--water-soft);border-radius:6px;pointer-events:none}
+.vs-box select{position:absolute;left:0;top:0;width:48px;height:100%;padding:0;opacity:0;cursor:pointer}
+.vs-box:focus-within::after{outline:1px solid var(--water)}
+.vs-list .hint{padding:10px 12px;margin:0}
 input,select,textarea{font:inherit;font-size:.95rem;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:8px 10px;width:100%;min-width:0}
 select{appearance:none;-webkit-appearance:none;background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(135deg,var(--muted) 50%,transparent 50%);background-position:14px 55%,9px 55%;background-size:5px 5px;background-repeat:no-repeat;padding-left:28px}
 input:focus,select:focus,textarea:focus,button:focus-visible{outline:2px solid var(--water);outline-offset:1px}
@@ -432,7 +442,7 @@ dialog{background:#0b223c}
   <div id="tab-sec" hidden></div>
   <div id="tab-uboq" hidden><section class="block"><h2>جدول الكميات الموحد</h2><div class="body">
     <p style="margin-top:0" class="hint">الأسعار المعتمدة في ملفات توحيد العمل على تكاليف الإصلاح والمنفعة المفقودة — للاطلاع فقط.</p>
-    <div class="grid" style="margin-bottom:12px"><label class="f" style="grid-column:1/-1">بند المخالفة<select id="ubBand"></select></label><label class="f">بحث في البنود<input id="ubQ" placeholder="مثال: عداد 25 مم"></label></div>
+    <div class="grid" style="margin-bottom:12px"><div class="f vs" style="grid-column:1/-1"><span>بند المخالفة</span><span class="vs-box"><input type="search" class="vs-q" autocomplete="off" enterkeyhint="search" aria-label="بحث في أنواع المخالفات" placeholder="اكتب اسم المخالفة أو رقم البند، أو اختر من القائمة"><select id="ubBand" aria-label="بند المخالفة"></select></span><div class="vs-list" role="listbox" hidden></div></div><label class="f">بحث في البنود<input id="ubQ" placeholder="مثال: عداد 25 مم"></label></div>
     <div id="ubCart"></div><div id="ubScope"></div>
     <div class="tbl"><table class="t"><thead><tr><th>رقم الصنف</th><th>البند</th><th>الوحدة</th><th class="num">السعر (ريال)</th><th>اختيار</th></tr></thead><tbody id="ubRows"></tbody></table></div>
     <div class="hint" id="ubInfo"></div></div></section></div>
@@ -456,7 +466,7 @@ dialog{background:#0b223c}
             <span class="rp-quick"><button type="button" data-q="7">آخر 7 أيام</button><button type="button" data-q="30">آخر 30 يوم</button><button type="button" data-q="month">هذا الشهر</button><button type="button" data-q="year">هذه السنة</button><button type="button" data-q="all">الكل</button></span>
             <span class="rp-act"><button type="button" class="btn solid" id="rgApply">تطبيق</button><button type="button" class="btn ghost" id="rgClose">إغلاق</button></span>
           </span></span><span class="hint" id="rangeLbl"></span></div>
-        <label class="f" style="grid-column:1/-1"><span>نوع المخالفة <span class="req">*</span></span><select data-k="info.vtype"></select></label>
+        <div class="f vs" style="grid-column:1/-1"><span>نوع المخالفة <span class="req">*</span></span><span class="vs-box"><input type="search" class="vs-q" autocomplete="off" enterkeyhint="search" aria-label="بحث في أنواع المخالفات" placeholder="اكتب اسم المخالفة أو اختر من القائمة"><select data-k="info.vtype" aria-label="نوع المخالفة"></select></span><div class="vs-list" role="listbox" hidden></div></div>
         <label class="f"><span>التاريخ <span class="req">*</span></span><input type="date" data-k="info.date"></label>
         <label class="f">المنطقة<select data-k="info.region"></select></label>
         <label class="f">المحافظة<select data-k="info.gov"></select></label>
@@ -988,12 +998,38 @@ function fillSelects(){
     $(`[data-k="sign.${k}"]`).innerHTML='<option value="">— اختر الاسم —</option>'+l.map(n=>`<option value="${esc(n)}"${n===v?" selected":""}>${esc(n)}</option>`).join("")});
 }
 function bindFields(){document.querySelectorAll("#tab-form [data-k]").forEach(el=>{const v=get(el.dataset.k);if(el.type==="checkbox")el.checked=!!v;else if(el.tagName!=="SELECT")el.value=v??""})}
-function showForm(){fillSelects();bindFields();renderAll();renderVisitCard()}
+function showForm(){fillSelects();vsSyncAll();bindFields();renderAll();renderVisitCard()}
 document.addEventListener("input",e=>{const el=e.target;if(!el.dataset.k||!el.closest("#tab-form"))return;set(el.dataset.k,el.type==="checkbox"?el.checked:el.value);recalc()});
 document.addEventListener("change",e=>{const el=e.target;if(!el.dataset.k||el.tagName!=="SELECT"||!el.closest("#tab-form"))return;set(el.dataset.k,el.value);
   if(el.dataset.k==="info.vtype"){autoBoq(el.value);renderBoq()}
   if(el.dataset.k==="lb.cat")delete S.lb.R;
   recalc()});
+/* البحث بالكتابة في نوع المخالفة: يصفّي خيارات القائمة المنسدلة المجاورة ويختار منها */
+const vsNorm=s=>String(s||"").replace(/[\u064B-\u0652\u0640]/g,"").replace(/[أإآ]/g,"ا").replace(/ة/g,"ه").replace(/ى/g,"ي").replace(/[٠-٩]/g,d=>d.charCodeAt(0)-1632).replace(/[^\u0621-\u064A0-9a-zA-Z]+/g," ").trim().toLowerCase();
+function vsFind(sel,q){const ws=vsNorm(q).split(" ").filter(Boolean).map(w=>w.length>4&&w.startsWith("ال")?w.slice(2):w);if(!ws.length)return[];
+  return[...sel.options].map((o,i)=>({i,o,t:vsNorm(o.textContent)})).filter(x=>x.o.value&&ws.every(w=>/^\d+$/.test(w)?x.t.split(" ").includes(w):x.t.includes(w)))}
+function vsShow(q){const box=q.closest(".vs"),l=box.querySelector(".vs-list"),sel=box.querySelector("select");
+  if(!vsNorm(q.value)){l.hidden=true;l.innerHTML="";return}
+  const r=vsFind(sel,q.value);l.innerHTML=r.length?r.map((x,n)=>`<button type="button" role="option" data-vs="${x.i}"${n?"":' class="on"'}>${esc(x.o.textContent)}</button>`).join(""):'<div class="hint">لا توجد مخالفة مطابقة — جرّب كلمة أخرى أو اختر من القائمة.</div>';l.scrollTop=0;l.hidden=false}
+/* الخانة تعرض المخالفة المختارة؛ والنص المكتوب دون اختيار لا يُعتمد ويرجع للمختار */
+function vsSync(box){const sel=box.querySelector("select"),o=sel.selectedOptions[0],l=box.querySelector(".vs-list");box.querySelector(".vs-q").value=o&&o.value?o.textContent:"";l.hidden=true;l.innerHTML=""}
+const vsSyncAll=()=>document.querySelectorAll(".vs").forEach(vsSync);
+function vsPick(b){const box=b.closest(".vs"),sel=box.querySelector("select"),q=box.querySelector(".vs-q");if(sel.disabled)return;
+  const same=sel.selectedIndex===+b.dataset.vs;sel.selectedIndex=+b.dataset.vs;vsSync(box);q.blur();if(same)return;
+  sel.dispatchEvent(new Event("input",{bubbles:true}));sel.dispatchEvent(new Event("change",{bubbles:true}))}
+document.addEventListener("input",e=>{if(e.target.matches?.(".vs-q"))vsShow(e.target)});
+document.addEventListener("click",e=>{const b=e.target.closest?.("[data-vs]");if(b)vsPick(b)});
+document.addEventListener("pointerdown",e=>document.querySelectorAll(".vs-list:not([hidden])").forEach(l=>{const x=l.closest(".vs");if(!x.contains(e.target))vsSync(x)}));
+document.addEventListener("change",e=>{if(e.target.matches?.(".vs select")&&e.target.isConnected)vsSync(e.target.closest(".vs"))});
+document.addEventListener("focusin",e=>{if(e.target.matches?.(".vs-q"))e.target.select()});
+document.addEventListener("focusout",e=>{const q=e.target;if(q.matches?.(".vs-q"))setTimeout(()=>{const x=q.closest(".vs");if(x&&document.activeElement!==q&&x.querySelector(".vs-list").hidden)vsSync(x)},200)});
+document.addEventListener("keydown",e=>{if(!e.target.matches?.(".vs-q")||e.isComposing)return;const l=e.target.closest(".vs").querySelector(".vs-list");
+  if(e.key==="Escape"||e.key==="Tab"){vsSync(e.target.closest(".vs"));return}
+  if(e.key==="Enter")e.preventDefault();if(l.hidden)return;
+  const bs=[...l.querySelectorAll("button")],k=bs.findIndex(b=>b.classList.contains("on"));if(!bs.length)return;
+  if(e.key==="Enter")return vsPick(bs[Math.max(k,0)]);
+  const d=e.key==="ArrowDown"?1:e.key==="ArrowUp"?-1:0;if(!d)return;e.preventDefault();
+  bs[k]?.classList.remove("on");const n=bs[(k+d+bs.length)%bs.length];n.classList.add("on");n.scrollIntoView({block:"nearest"})});
 /* قواعد خاصة لبعض المخالفات: تكلفة إصلاح ثابتة و/أو بدون منفعة مفقودة */
 const VRULES={"فتح العداد بشكل غير نظامي بعد قفله من قبل مقدم الخدمة":{fixed:115,noLoss:true,noForm:"هذه المخالفة لا يُعد لها نموذج حساب تكاليف في منصة ممتثل — تُضاف تكلفة الإصلاح (115 ريال) على العميل تلقائياً في الفاتورة."}};
 const AG_SECTOR={"701250248":"القطاع الشرقي"};
@@ -2347,7 +2383,7 @@ function uniRender(){
       ${uniF("رقم الهوية / رقم المنشأة الموحد","info.id",{ltr:1})}
       ${uniF("نوع المخالف (نوع الزيارة)","info.ptype",{list:"uPtypes"})}<datalist id="uPtypes">${[...new Set(["زيارة غير مجدولة","زيارة مجدولة",...LISTS.ptype])].map(x=>`<option value="${esc(x)}">`).join("")}</datalist>
       ${uniF("نوع العقار","info.prop",{list:"uProps"})}<datalist id="uProps">${[...new Set(["مبنى سكني","فيلا","شقة","منشأة تجارية","منشأة حكومية",...Object.keys(PROP_CAT||{})])].map(x=>`<option value="${esc(x)}">`).join("")}</datalist>
-      ${FROMFILE&&I.band&&U.visit.matched?uniF("نوع المخالفة (البند)","info.band",{full:1,show:I.band+" - "+(uniV()[+I.band-1]||"")}):`<label class="f" style="grid-column:1/-1"><span>نوع المخالفة (البند)</span><select data-u="info.band">${uniBandOpts()}</select></label>`}
+      ${FROMFILE&&I.band&&U.visit.matched?uniF("نوع المخالفة (البند)","info.band",{full:1,show:I.band+" - "+(uniV()[+I.band-1]||"")}):`<div class="f vs" style="grid-column:1/-1"><span>نوع المخالفة (البند)</span><span class="vs-box"><input type="search" class="vs-q" autocomplete="off" enterkeyhint="search" aria-label="بحث في أنواع المخالفات" placeholder="اكتب اسم المخالفة أو رقم البند، أو اختر من القائمة"><select data-u="info.band" aria-label="نوع المخالفة">${uniBandOpts()}</select></span><div class="vs-list" role="listbox" hidden></div></div>`}
       ${uniF("المنطقة (القطاع)","info.region",{sel:uniOpts([...new Set([...Object.keys(REGIONS),I.region].filter(Boolean))].sort(),I.region,"—")})}
       ${uniF("المحافظة","info.gov",{sel:uniOpts([...new Set([...govsOf(I.region),I.gov].filter(Boolean))],I.gov,"—")})}
       ${uniF("التاريخ","info.date",{type:"date",show:dmy(I.date)})}
@@ -2469,6 +2505,7 @@ function uniBind(){
   if($("#uDel"))$("#uDel").onclick=async()=>{if(!confirm("حذف هذا النموذج نهائياً من السجل؟"))return;
     const {error}=await sb.from("cost_calculations").delete().eq("id",U.id);if(error){toast("تعذر الحذف: "+error.message,5000);return}
     toast("تم حذف النموذج");U=uniBlank();uniSave();uniRender()};
+  vsSyncAll();
   if(uniLocked())host.querySelectorAll("input,select,textarea,[data-udel],#uAddBoq,#uAddEq,#uAddPt,#uLookup").forEach(el=>el.disabled=true);
 }
 /* تحديث الإجماليات في صفوف الجداول بدون إعادة بناء الصفحة (حتى لا يضيع مكان المؤشر) */
@@ -2831,6 +2868,7 @@ async function showUBoq(){
     $("#ubBand").innerHTML=`<option value="g">البنود العامة المساندة (لجميع المخالفات)</option>`+uniV().map((v,i)=>uniCatalog(i+1)?`<option value="${i+1}">${i+1} - ${esc(v)}</option>`:"").join("");
     $("#ubBand").onchange=renderUBoq;$("#ubQ").oninput=renderUBoq;
     if(U.info.band&&uniCatalog(U.info.band))$("#ubBand").value=String(U.info.band);
+    vsSync($("#ubBand").closest(".vs"));
   }
   renderUBoq();
 }
