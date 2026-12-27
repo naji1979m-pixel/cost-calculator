@@ -64,6 +64,15 @@ label.f .req,div.f .req{color:var(--warn)}
 .vs-box::after{content:"▼";position:absolute;left:5px;top:5px;bottom:5px;width:38px;display:grid;place-items:center;font-size:.8rem;color:var(--water);background:var(--water-soft);border-radius:6px;pointer-events:none}
 .vs-box select{position:absolute;left:0;top:0;width:48px;height:100%;padding:0;opacity:0;cursor:pointer}
 .vs-box:focus-within::after{outline:1px solid var(--water)}
+.units{grid-column:1/-1;min-width:0;border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--soft)}
+.units-h{font-size:.88rem;color:var(--ink);margin-bottom:8px}.units-h .hint{margin:0}
+.units-g{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}
+.unit{display:flex;flex-direction:column;gap:4px;font-size:.84rem;color:var(--ink2);min-width:0}
+.unit-s{display:flex;gap:5px}
+.unit-s input{text-align:center;font-weight:700;padding:8px 2px;-moz-appearance:textfield}
+.unit-s input::-webkit-inner-spin-button,.unit-s input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+.unit-s button{flex:0 0 40px;min-height:40px;font:inherit;font-size:1.2rem;font-weight:700;border:1px solid var(--water);border-radius:7px;background:var(--water-soft);color:var(--water);cursor:pointer}
+.unit-s button:disabled{opacity:.45}
 .vs-list .hint{padding:10px 12px;margin:0}
 input,select,textarea{font:inherit;font-size:.95rem;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:8px 10px;width:100%;min-width:0}
 select{appearance:none;-webkit-appearance:none;background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(135deg,var(--muted) 50%,transparent 50%);background-position:14px 55%,9px 55%;background-size:5px 5px;background-repeat:no-repeat;padding-left:28px}
@@ -2153,8 +2162,9 @@ function uniUnitsSync(){const L=U.lb,m=L.rcat;if(!m||(L.units&&L.umain===m))retu
 function uniMix(){const L=U.lb,u=L.units||{};const a=uniRates().map(R=>({R,n:uniUnitN(u[R.name]),mo:R.name.startsWith("سكني")?6:12})).filter(x=>x.n>0);
   return a.length?a:[{R:uniRate(L.rcat),n:1,mo:String(L.rcat||"").startsWith("سكني")?6:12}]}
 const uniMixTxt=c=>c.mix&&(c.mix.length>1||c.mix[0].n>1)?c.mix.map(x=>x.R.name+" × "+x.n).join(" + "):(c.mix?c.mix[0].R.name:U.lb.rcat);
-const uniUnitsHtml=()=>U.lb.method!=="rate"?"":`<div style="grid-column:1/-1;min-width:0"><div class="hint" style="margin:0 0 6px"><b>عدد الوحدات لكل نوع عقار</b> — اكتب عدد الوحدات أمام كل نوع موجود في العقار، واترك الباقي فارغاً.</div>
-  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px">${uniRates().map(R=>uniField(esc(R.name),"lb.units."+esc(R.name),{type:"number",min:0,step:1,ph:"0"})).join("")}</div></div>`;
+const UNIT_IC={"سكني – فيلا":"🏠","سكني – شقة":"🏢","تجاري":"🏪","حكومي":"🏛️"};
+const uniUnitsHtml=()=>U.lb.method!=="rate"?"":`<div class="units"><div class="units-h"><b>🔢 عدد الوحدات لكل نوع عقار</b> <span class="hint">اترك غير الموجود فارغاً</span></div>
+  <div class="units-g">${uniRates().map(R=>{const n=esc(R.name),v=U.lb.units?.[R.name];return`<div class="unit"><span>${UNIT_IC[R.name]||"🏘️"} ${n}</span><span class="unit-s"><button type="button" data-ustep="1" data-un="${n}" aria-label="زيادة ${n}">+</button><input data-u="lb.units.${n}" type="number" inputmode="numeric" min="0" step="1" placeholder="0" value="${esc(v??"")}" aria-label="عدد وحدات ${n}"><button type="button" data-ustep="-1" data-un="${n}" aria-label="إنقاص ${n}">−</button></span></div>`}).join("")}</div></div>`;
 const uniRate=n=>{const L=uniRates();return L.find(x=>x.name===n)||L[0]||{name:"",monthly:0,max:0,months:6}};
 /* المادة 37 (البند 5) من دليل تقديم خدمات المياه والصرف الصحي 1.5: المنشآت التي تشكل المياه عنصراً أساسياً في نشاطها
    تُحسب بمعادلة مساحة المقطع × سرعة التدفق × زمن الضخ × 6 ريال. الترشيح من اسم المخالف مبدئي ويمكن تغييره. */
@@ -2446,6 +2456,7 @@ function uniRender(){
           ${L.method==="rate"?uniField("الفئة","lb.rcat",{sel:uniOpts(uniRates().map(r=>r.name),L.rcat)}):L.method==="cons"?uniField("الفئة","lb.ccat",{sel:uniOpts((UB().maxBenefit||[]).map(x=>x.cat),L.ccat)}):uniField("فئة المخالف","lb.cat",{sel:uniOpts(UNI_CATS,L.cat)})}
           ${L.known?uniField("تاريخ بداية المخالفة","lb.start",{type:"date"}):""}
           ${uniField(L.known?"تاريخ نهاية المخالفة":"تاريخ اكتشاف المخالفة","lb.end",{type:"date"})}`:""}
+        ${uniUnitsHtml()}
         ${L.method==="hyd"&&L.essAuto?`<div class="rule" style="grid-column:1/-1">تم اختيار هذه الطريقة تلقائياً لأن اسم المخالف أو ملاحظات المفتش تدل على نشاط تشكل المياه عنصراً أساسياً فيه («${esc(L.essAuto)}») — المادة 37 البند 5. إذا لم ينطبق ذلك غيّر طريقة الاحتساب إلى «حسب معدل الفئة».</div>`:""}
         ${L.method==="hyd"?`${uniField("قطر التوصيلة / المقطع المثقوب (ملم)","lb.dia",{type:"number",min:0,step:"0.1"})}${uniField("عدد أيام الضخ بالأسبوع","lb.d7",{type:"number",min:1,step:1})}${uniField("عدد ساعات الضخ يومياً","lb.hrs",{type:"number",min:0,step:"0.5"})}${uniField("سرعة التدفق (م/ث)","lb.vel",{type:"number",min:0,step:"0.1"})}`:""}
         ${L.method==="break"?`${uniField("تاريخ البلاغ","br.repDate",{type:"date"})}${uniField("وقت البلاغ","br.repTime",{type:"time"})}${uniField("تاريخ وقوع الكسر","br.brDate",{type:"date"})}${uniField("وقت وقوع الكسر","br.brTime",{type:"time"})}${uniField("تاريخ بدء إقفال المياه","br.offDate",{type:"date"})}${uniField("وقت بدء إقفال المياه","br.offTime",{type:"time"})}${uniField("قطر الكسر (ملم)","br.dia",{type:"number",min:0,step:"0.1"})}${uniField("سرعة التدفق (م/ث)","lb.vel",{type:"number",min:0,step:"0.1"})}`:""}
@@ -2496,8 +2507,13 @@ function uniBind(){
       if(key==="info.region"){if(U.info.gov&&!govsOf(U.info.region).includes(U.info.gov))U.info.gov="";U.info.sector=uniSector(U.info.region)}
       if(key==="info.gov"){U.info.branch=govShort(U.info.gov)||U.info.branch}
       if(key==="info.prop"){const cat=PROP_CAT[U.info.prop];if(cat){U.lb.cat=cat.startsWith("سكني")?"سكني":cat;if((UB().maxBenefit||[]).some(x=>x.cat===cat))U.lb.ccat=cat}if(uniRateCat(U.info.prop)){uniAutoLoss();uniSave();uniRender();return}}
+      /* خانات الوحدات تظهر في قسمين: بيانات المخالفة والمنفعة المفقودة — تبقى متطابقة */
+      if(key.startsWith("lb.units."))host.querySelectorAll('[data-u^="lb.units."]').forEach(x=>{if(x!==el&&x.dataset.u===key)x.value=v});
       uniSave();if(UNI_RERENDER.has(key))uniRender();else uniRecalc()};
     el.addEventListener(el.tagName==="SELECT"||el.type==="checkbox"||el.type==="date"||el.type==="time"?"change":"input",h)});
+  host.querySelectorAll("[data-ustep]").forEach(b=>b.onclick=()=>{const n=b.dataset.un,u=U.lb.units=U.lb.units||{};
+    const v=Math.max(0,uniUnitN(u[n])+Number(b.dataset.ustep));if(!v&&!Object.keys(u).some(k=>k!==n&&uniUnitN(u[k])>0)){toast("لازم وحدة واحدة على الأقل");return}
+    u[n]=v||"";host.querySelectorAll('[data-u^="lb.units."]').forEach(x=>{if(x.dataset.u==="lb.units."+n)x.value=u[n]});uniSave();uniRecalc()});
   host.querySelectorAll("[data-ub]").forEach(el=>el.addEventListener(el.tagName==="SELECT"?"change":"input",()=>{const r=U.boq[+el.dataset.ub];r[el.dataset.f]=el.value;
     if(el.dataset.f==="k"){r.p="";uniSave();uniRender();return}uniSave();uniRecalcRows()}));
   host.querySelectorAll("[data-ue]").forEach(el=>el.addEventListener("input",()=>{const[a,i]=el.dataset.ue.split(":");U[a][+i][el.dataset.f]=el.value;uniSave();uniRecalcRows()}));
@@ -2521,7 +2537,7 @@ function uniBind(){
     const {error}=await sb.from("cost_calculations").delete().eq("id",U.id);if(error){toast("تعذر الحذف: "+error.message,5000);return}
     toast("تم حذف النموذج");U=uniBlank();uniSave();uniRender()};
   vsSyncAll();
-  if(uniLocked())host.querySelectorAll("input,select,textarea,[data-udel],#uAddBoq,#uAddEq,#uAddPt,#uLookup").forEach(el=>el.disabled=true);
+  if(uniLocked())host.querySelectorAll("input,select,textarea,[data-udel],[data-ustep],#uAddBoq,#uAddEq,#uAddPt,#uLookup").forEach(el=>el.disabled=true);
 }
 /* تحديث الإجماليات في صفوف الجداول بدون إعادة بناء الصفحة (حتى لا يضيع مكان المؤشر) */
 function uniRecalcRows(){
