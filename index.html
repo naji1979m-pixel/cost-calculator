@@ -2184,7 +2184,7 @@ function uniAutoLoss(){const L=U.lb,b=String(U.info.band||"");L.v=2;L.areaHyd=fa
    النماذج المعتمدة لا تتغير */
 const UNI_AREA=1000,uniBig=()=>uniRes()&&num(U.lb.area)>UNI_AREA;
 function uniComHyd(){const L=U.lb;if(U.status==="معتمد")return false;
-  const com=!!L.rcat&&!uniRes(),big=uniBig();
+  L.std=1;const com=!!L.rcat&&!uniRes(),big=uniBig();
   if(L.areaHyd&&(L.method!=="hyd"||com||!big)){L.areaHyd=false;if(L.method==="hyd"&&!com){L.method="rate";return true}}
   if(L.method!=="rate"||!L.rcat||(!com&&!big))return false;
   L.method="hyd";L.cat=com?L.rcat:"سكني";L.areaHyd=!com;return true}
@@ -2315,6 +2315,10 @@ async function uniSaveTpl(){
 }
 function uniPrice(r){const it=uniItem(r.k);if(!it)return 0;return it.p!=null?it.p:num(r.p)}
 function uniAddMonths(d,m){const x=new Date(d+"T00:00:00Z");x.setUTCMonth(x.getUTCMonth()+m);return x.toISOString().slice(0,10)}
+/* المدة الثابتة لغير معلوم المدة: 6 أشهر = 183 يوماً، 12 شهراً = 365 يوماً (شاملة يومي البداية والنهاية).
+   L.std يُثبَّت على كل نموذج غير معتمد؛ النماذج المعتمدة قبل هذا التعديل تبقى على مدتها السابقة */
+const UNI_DAYS={6:183,12:365};
+function uniBackDays(d,n){const x=new Date(d+"T00:00:00Z");x.setUTCDate(x.getUTCDate()-(n-1));return x.toISOString().slice(0,10)}
 function uniDays(a,b){if(!a||!b)return 0;return Math.round((new Date(b+"T00:00:00")-new Date(a+"T00:00:00"))/864e5)+1}
 function uniBreakHours(){const B=U.br;if(!B.brDate||!B.offDate)return null;
   const a=new Date(B.brDate+"T"+(B.brTime||"00:00")),b=new Date(B.offDate+"T"+(B.offTime||"00:00"));const h=(b-a)/36e5;return h>0?h:null}
@@ -2338,12 +2342,13 @@ function uniCompute(){
     if(!L.rcat||!uniRates().some(r=>r.name===L.rcat))L.rcat=uniRates()[0]?.name||"";
     /* معدل استهلاك الفئة الشهري × 6 ريال (أعلى شريحة) × عدد الأشهر — المدة القياسية: 6 أشهر سكني، 12 شهراً تجاري وحكومي */
     c.mix=uniMix();const MX=Math.max(...c.mix.map(x=>x.mo));c.R=c.mix[0].R;c.maxM=MX;c.end=L.end;
-    if(unk){c.days=MX*30;c.start=L.end?uniAddMonths(L.end,-MX):""}
+    if(unk&&L.std){c.days=UNI_DAYS[MX];c.start=L.end?uniBackDays(L.end,c.days):""}
+    else if(unk){c.days=MX*30;c.start=L.end?uniAddMonths(L.end,-MX):""}
     else{c.start=L.start;c.days=Math.max(0,uniDays(c.start,c.end))}
-    /* معلوم المدة: عدد الأيام × المعدل اليومي — غير معلوم: المعدل الشهري × 6 أشهر (سكني) أو 12 شهراً (تجاري/حكومي) */
+    /* معلوم المدة: عدد الأيام × المعدل اليومي — غير معلوم: 183 يوماً (سكني) أو 365 يوماً (تجاري/حكومي) × المعدل اليومي */
     c.mo=MX;
     /* الكمية = مجموع (المعدل × عدد الوحدات × المدة) لكل نوع عقار */
-    c.mix.forEach(x=>{x.m3=(unk?x.R.monthly*x.mo:x.R.monthly/30*c.days)*x.n});
+    c.mix.forEach(x=>{x.m3=(unk&&!L.std?x.R.monthly*x.mo:x.R.monthly/30*c.days)*x.n});
     c.daily=c.mix.reduce((a,x)=>a+x.R.monthly/30*x.n,0);c.m3=c.mix.reduce((a,x)=>a+x.m3,0);
     c.daysTxt=unk&&new Set(c.mix.map(x=>x.mo)).size>1?"سكني 180 يوم / تجاري وحكومي 360 يوم":"";
   }else if(L.method==="break"){
@@ -2353,7 +2358,8 @@ function uniCompute(){
     c.start=U.br.brDate;c.end=U.br.offDate;
   }else{
     c.end=L.end;c.start=unk?(L.end?uniAddMonths(L.end,-c.months):""):L.start;
-    c.days=Math.max(0,uniDays(c.start,c.end));
+    if(unk&&L.std){c.days=UNI_DAYS[c.months];c.start=L.end?uniBackDays(L.end,c.days):""}
+    else c.days=Math.max(0,uniDays(c.start,c.end));
     if(L.method==="cons"){
       const M=(UB()?.maxBenefit||[]).find(x=>x.cat===L.ccat)||{daily:0,max:0,days:180};
       c.max=M.max;c.daily=M.daily;
@@ -2573,14 +2579,14 @@ function uniRecalc(){
     lines=`<div class="rule">لا تُحتسب منفعة مفقودة لهذه المخالفة حسب «القوائم والإعدادات» في الملف المرجعي المعتمد — المنفعة المفقودة = صفر.</div>`;
   }else if(L.method==="rate"){
     const q4=v=>v.toLocaleString("en-US",{maximumFractionDigits:4});
-    lines=`<div class="line"><span>فترة الاحتساب</span><b>${c.start?dmy(c.start):"—"} ← ${c.end?dmy(c.end):"—"}${!L.known?` (غير معلوم المدة: ${c.daysTxt?"6 أشهر للسكني و12 شهراً للتجاري والحكومي":c.maxM===6?"6 أشهر للفئة":"12 شهراً للفئة"})`:""}</b></div>
+    lines=`<div class="line"><span>فترة الاحتساب</span><b>${c.start?dmy(c.start):"—"} ← ${c.end?dmy(c.end):"—"}${!L.known?` (غير معلوم المدة: ${c.daysTxt?"6 أشهر للسكني و12 شهراً للتجاري والحكومي":(c.maxM===6?"6 أشهر للفئة":"12 شهراً للفئة")+(L.std?" = "+c.days+" يوم":"")})`:""}</b></div>
       <div class="line"><span>عدد أيام المخالفة</span><b>${c.daysTxt||(c.days||0)+" يوم"}</b></div>
-      ${c.mix.map(x=>`<div class="line"><span>${esc(x.R.name)}: ${x.R.name.startsWith("سكني")||x.n>1?x.n+" وحدة × ":""}${L.known?q4(x.R.monthly/30)+" م³/يوم × "+(c.days||0)+" يوم":fmt(x.R.monthly)+" م³/شهر × "+(x.mo===6?"6 أشهر":"12 شهراً")}</span><b>${fmt(x.m3)} م³</b></div>`).join("")}`;
+      ${c.mix.map(x=>`<div class="line"><span>${esc(x.R.name)}: ${x.R.name.startsWith("سكني")||x.n>1?x.n+" وحدة × ":""}${L.known||L.std?q4(x.R.monthly/30)+" م³/يوم × "+(c.days||0)+" يوم":fmt(x.R.monthly)+" م³/شهر × "+(x.mo===6?"6 أشهر":"12 شهراً")}</span><b>${fmt(x.m3)} م³</b></div>`).join("")}`;
   }else if(L.method==="break"){
     lines=`<div class="line"><span>مدة التسريب</span><b>${c.hours?fmt(c.hours)+" ساعة":"أدخل تاريخ ووقت الكسر والإقفال"}</b></div>
       <div class="line"><span>مساحة مقطع الكسر (قطر ${fmt(c.dia||0)} ملم)</span><b dir="ltr">${(c.area||0).toFixed(6)} م²</b></div>`;
   }else{
-    lines=`<div class="line"><span>فترة الاحتساب</span><b>${c.start?dmy(c.start):"—"} ← ${c.end?dmy(c.end):"—"}${!L.known?` (غير معلوم المدة: ${L.method==="cons"?c.days+" يوم":(c.months>10?c.months+" شهراً":c.months+" أشهر")})`:""}</b></div>
+    lines=`<div class="line"><span>فترة الاحتساب</span><b>${c.start?dmy(c.start):"—"} ← ${c.end?dmy(c.end):"—"}${!L.known?` (غير معلوم المدة: ${L.method==="cons"?c.days+" يوم":(c.months>10?c.months+" شهراً":c.months+" أشهر")+(L.std?" = "+c.days+" يوم":"")})`:""}</b></div>
       <div class="line"><span>عدد أيام المخالفة</span><b>${c.days||0} يوم</b></div>`;
     if(L.method==="hyd")lines+=`<div class="line"><span>أيام الضخ الفعلية (${num(L.d7)} أيام/أسبوع)</span><b>${c.eff||0} يوم</b></div>
       <div class="line"><span>ساعات الضخ (${num(L.hrs)} ساعة/يوم)</span><b>${fmt(c.hrs||0)} ساعة</b></div>
@@ -2592,7 +2598,7 @@ function uniRecalc(){
     <div class="line"><span>قيمة المياه (${fmt(c.wRate).replace(".00","")} ريال/م³)</span><b>${fmt(c.water)}</b></div>
     <div class="line"><span>قيمة الصرف الصحي (${fmt(c.sRate).replace(".00","")} ريال/م³)</span><b>${L.sewer?fmt(c.sewer):"غير محتسب"}</b></div>
     <div class="line" style="border-top:1px solid var(--line);margin-top:4px;padding-top:6px"><span><b>المنفعة المفقودة</b></span><b>${fmt(c.loss)} ريال</b></div>
-    ${L.method==="hyd"?`<div class="rule">${L.essAuto?"المعادلة (المادة 37 البند 5)":"معادلة المقطع المثقوب"}: مساحة المقطع π × (القطر ÷ 2000)² × سرعة التدفق × زمن الضخ (الساعات × 3600 ثانية) × ${UNI_WATER} ريال</div>`:L.method==="break"?`<div class="rule">المعادلة: π × (قطر الأنبوب ÷ 2000)² × سرعة التدفق × ساعات التسريب × 3600</div>`:L.method==="rate"?(L.known?`<div class="rule">المعادلة: ${uniRes()?"عدد الوحدات × ":""}المعدل اليومي × عدد الأيام × ${UNI_WATER} ريال (أعلى شريحة)</div>`:`<div class="rule">المعادلة: ${uniRes()?"عدد الوحدات × ":""}المعدل الشهري × ${UNI_WATER} ريال (أعلى شريحة) × عدد الأشهر</div>`):""}`;
+    ${L.method==="hyd"?`<div class="rule">${L.essAuto?"المعادلة (المادة 37 البند 5)":"معادلة المقطع المثقوب"}: مساحة المقطع π × (القطر ÷ 2000)² × سرعة التدفق × زمن الضخ (الساعات × 3600 ثانية) × ${UNI_WATER} ريال</div>`:L.method==="break"?`<div class="rule">المعادلة: π × (قطر الأنبوب ÷ 2000)² × سرعة التدفق × ساعات التسريب × 3600</div>`:L.method==="rate"?((L.known||L.std)?`<div class="rule">المعادلة: ${uniRes()?"عدد الوحدات × ":""}المعدل اليومي × عدد الأيام × ${UNI_WATER} ريال (أعلى شريحة)</div>`:`<div class="rule">المعادلة: ${uniRes()?"عدد الوحدات × ":""}المعدل الشهري × ${UNI_WATER} ريال (أعلى شريحة) × عدد الأشهر</div>`):""}`;
   $("#uTotalCalc").innerHTML=`<div class="line"><span>المنفعة المفقودة</span><b>${fmt(c.loss)}</b></div><div class="line"><span>تكاليف الإصلاح</span><b>${fmt(c.repair)}</b></div>
     ${U.vat?`<div class="line" style="border-top:1px solid var(--line);margin-top:4px;padding-top:6px"><span>الإجمالي قبل الضريبة</span><b>${fmt(c.sub)}</b></div><div class="line"><span>ضريبة القيمة المضافة 15%</span><b>${fmt(c.vat)}</b></div>`:""}
     <div class="line" style="border-top:1px solid var(--line);margin-top:4px;padding-top:6px;font-size:1.05rem"><span><b>الإجمالي لتكاليف الإصلاح والمنفعة المفقودة${U.vat?" شامل الضريبة":""}</b></span><b>${fmt(c.total)} ريال</b></div>`;
