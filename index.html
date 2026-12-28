@@ -69,6 +69,9 @@ label.f .req,div.f .req{color:var(--warn)}
 .unit-s input::-webkit-inner-spin-button,.unit-s input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
 .unit-s button{flex:0 0 42px;min-height:40px;font:inherit;font-size:1.2rem;font-weight:700;border:1px solid var(--water);border-radius:7px;background:var(--water-soft);color:var(--water);cursor:pointer}
 .unit-s button:disabled{opacity:.45}
+.uloss-on{grid-column:1/-1;display:flex;gap:10px;align-items:center;padding:12px 14px;border:1px solid var(--water);border-radius:10px;background:var(--water-soft);cursor:pointer}
+.uloss-on input{width:24px;height:24px;flex:0 0 24px;margin:0}
+.uloss-on span{display:flex;flex-direction:column}.uloss-on small{font-size:.8rem;color:var(--ink2)}
 .vs-list .hint{padding:10px 12px;margin:0}
 input,select,textarea{font:inherit;font-size:.95rem;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:8px 10px;width:100%;min-width:0}
 select{appearance:none;-webkit-appearance:none;background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(135deg,var(--muted) 50%,transparent 50%);background-position:14px 55%,9px 55%;background-size:5px 5px;background-repeat:no-repeat;padding-left:28px}
@@ -2179,7 +2182,9 @@ function uniAutoLoss(){const L=U.lb,b=String(U.info.band||"");L.v=2;L.areaHyd=fa
   if(L.essAuto&&L.cat==="سكني")L.cat="تجاري";
   /* طريقة المنفعة المعتمدة لكل مخالفة من الملف المرجعي (القوائم والإعدادات) */
   L.wOff=false;const fm=b?(uniConViol(b)?.method||""):"";
-  if(/لا\s*ت[ُ]?حتسب/.test(fm)){L.method="none";L.essAuto=""}
+  /* L.calc: مربع «احتساب المنفعة المفقودة» — true/false اختيار المستخدم، وبدونه حسب إعداد نوع المخالفة */
+  delete L.mPrev;
+  if(L.calc===false||(L.calc!==true&&/لا\s*ت[ُ]?حتسب/.test(fm))){L.method="none";L.essAuto=""}
   else if(/كسر/.test(fm)){L.method="break";L.essAuto=""}
   else if(/صرف\s*فقط/.test(fm)){if(L.method!=="hyd")L.method="rate";L.wOff=true;L.sewer=true}
   else if(fm&&L.method==="break")L.method="rate";
@@ -2465,8 +2470,9 @@ function uniRender(){
   <section class="block"><h2><span class="n">3</span>المنفعة المفقودة</h2>
     <div class="body">
       <div class="grid">
-        ${uniField("طريقة الاحتساب","lb.method",{sel:[["none","لا تُحتسب منفعة مفقودة لهذه المخالفة (حسب الإعدادات المعتمدة)"],["rate","حسب معدل الفئة (سكني حتى 1000 م²)"],["break","كسر — حسب سرعة التدفق وقطر الأنبوب"],["hyd","معادلة المقطع المثقوب (تجاري / حكومي / سكني أكثر من 1000 م² / منشأة تشكل المياه عنصراً أساسياً)"],["cons","حسب الاستهلاك التقديري (أقصى المنفعة)"]].filter(([v])=>v!=="cons"||L.method===v).map(([v,t])=>`<option value="${v}"${L.method===v?" selected":""}>${t}</option>`).join(""),full:1})}
-        ${L.method!=="break"?`${uniField("مدة المخالفة","lb.known",{sel:`<option value="1"${L.known?" selected":""}>معلوم المدة</option><option value="0"${!L.known?" selected":""}>غير معلوم المدة</option>`})}
+        <label class="uloss-on"><input type="checkbox" data-u="lb.calc"${L.method!=="none"?" checked":""}><span><b>احتساب المنفعة المفقودة</b><small>${L.method!=="none"?"أزل العلامة إذا كانت المخالفة لا تحتاج منفعة مفقودة":"ضع العلامة لاحتساب المنفعة المفقودة لهذه المخالفة"}</small></span></label>
+        ${L.method==="none"?"":uniField("طريقة الاحتساب","lb.method",{sel:[["none","لا تُحتسب منفعة مفقودة لهذه المخالفة (حسب الإعدادات المعتمدة)"],["rate","حسب معدل الفئة (سكني حتى 1000 م²)"],["break","كسر — حسب سرعة التدفق وقطر الأنبوب"],["hyd","معادلة المقطع المثقوب (تجاري / حكومي / سكني أكثر من 1000 م² / منشأة تشكل المياه عنصراً أساسياً)"],["cons","حسب الاستهلاك التقديري (أقصى المنفعة)"]].filter(([v])=>(v!=="cons"&&v!=="none")||L.method===v).map(([v,t])=>`<option value="${v}"${L.method===v?" selected":""}>${t}</option>`).join(""),full:1})}
+        ${L.method!=="break"&&L.method!=="none"?`${uniField("مدة المخالفة","lb.known",{sel:`<option value="1"${L.known?" selected":""}>معلوم المدة</option><option value="0"${!L.known?" selected":""}>غير معلوم المدة</option>`})}
           ${L.method==="rate"?uniField("الفئة","lb.rcat",{sel:uniOpts(uniRates().map(r=>r.name),L.rcat)}):L.method==="cons"?uniField("الفئة","lb.ccat",{sel:uniOpts((UB().maxBenefit||[]).map(x=>x.cat),L.ccat)}):uniField("فئة المخالف","lb.cat",{sel:uniOpts(UNI_CATS,L.cat)})}
           ${(L.method==="rate"&&uniRes())||(L.method==="hyd"&&L.cat==="سكني")?`<label class="f"><span>📐 مساحة مسطح البناء (م²)</span><input data-u="lb.area" type="text" inputmode="decimal" autocomplete="off" placeholder="مثال: 450" value="${esc(L.area??"")}"></label>`:""}
           ${uniUnitsHtml()}
@@ -2478,7 +2484,7 @@ function uniRender(){
         ${L.method==="hyd"&&U.status!=="معتمد"?`<div class="rule warn" style="grid-column:1/-1">راجع قطر التوصيلة وأيام وساعات الضخ وسرعة التدفق حسب الواقع والإثبات — القيم المعبأة افتراضية (${UNI_DIA} ملم، ${UNI_D7} أيام، ${UNI_HRS} ساعات، ${UNI_VEL} م/ث) وتؤثر مباشرة على المبلغ.</div>`:""}
         ${L.method==="hyd"?`${uniField("قطر التوصيلة / المقطع المثقوب (ملم)","lb.dia",{type:"number",min:0,step:"0.1"})}${uniField("عدد أيام الضخ بالأسبوع","lb.d7",{type:"number",min:1,step:1})}${uniField("عدد ساعات الضخ يومياً","lb.hrs",{type:"number",min:0,step:"0.5"})}${uniField("سرعة التدفق (م/ث)","lb.vel",{type:"number",min:0,step:"0.1"})}`:""}
         ${L.method==="break"?`${uniField("تاريخ البلاغ","br.repDate",{type:"date"})}${uniField("وقت البلاغ","br.repTime",{type:"time"})}${uniField("تاريخ وقوع الكسر","br.brDate",{type:"date"})}${uniField("وقت وقوع الكسر","br.brTime",{type:"time"})}${uniField("تاريخ بدء إقفال المياه","br.offDate",{type:"date"})}${uniField("وقت بدء إقفال المياه","br.offTime",{type:"time"})}${uniField("قطر الكسر (ملم)","br.dia",{type:"number",min:0,step:"0.1"})}${uniField("سرعة التدفق (م/ث)","lb.vel",{type:"number",min:0,step:"0.1"})}`:""}
-        <label class="f" style="justify-content:flex-end"><span style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-u="lb.sewer"${L.sewer?" checked":""}> احتساب منفعة الصرف الصحي (${UNI_SEWER} ريال/م³)</span></label>
+        ${L.method==="none"?"":`<label class="f" style="justify-content:flex-end"><span style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-u="lb.sewer"${L.sewer?" checked":""}> احتساب منفعة الصرف الصحي (${UNI_SEWER} ريال/م³)</span></label>`}
       </div>
       <div class="calc" id="uLossCalc"></div>
     </div>
@@ -2530,7 +2536,8 @@ function uniBind(){
       if(key==="lb.rcat")U.lb.cat=uniRes()?"سكني":v;
       if(key==="lb.cat"&&U.lb.method==="hyd"){const f=uniRates().find(x=>v==="سكني"?x.name.startsWith("سكني"):x.name===v);if(f&&!(v==="سكني"&&uniRes()))U.lb.rcat=f.name;
         if(v==="سكني"&&!U.lb.essAuto)U.lb.method="rate"}
-      if(key==="info.band"){U.boq=[];uniApplyTpl(true);uniAutoLoss()}
+      if(key==="lb.calc"){const L=U.lb;if(!v){const m=L.method;L.method="none";L.mPrev=m}else if(L.mPrev){L.method=L.mPrev;delete L.mPrev}else uniAutoLoss();uniSave();uniRender();return}
+      if(key==="info.band"){delete U.lb.calc;U.boq=[];uniApplyTpl(true);uniAutoLoss()}
       if(key==="info.region"){if(U.info.gov&&!govsOf(U.info.region).includes(U.info.gov))U.info.gov="";U.info.sector=uniSector(U.info.region)}
       if(key==="info.gov"){U.info.branch=govShort(U.info.gov)||U.info.branch}
       if(key==="info.prop"){const cat=PROP_CAT[U.info.prop];if(cat){U.lb.cat=cat.startsWith("سكني")?"سكني":cat;if((UB().maxBenefit||[]).some(x=>x.cat===cat))U.lb.ccat=cat}if(uniRateCat(U.info.prop)){uniAutoLoss();uniSave();uniRender();return}}
@@ -2580,7 +2587,7 @@ function uniRecalc(){
     <div class="line" style="border-top:1px solid var(--line);margin-top:4px;padding-top:6px"><span><b>تكاليف الإصلاح</b></span><b>${fmt(c.repair)} ريال</b></div>`;
   let lines="";
   if(L.method==="none"){
-    lines=`<div class="rule">لا تُحتسب منفعة مفقودة لهذه المخالفة حسب «القوائم والإعدادات» في الملف المرجعي المعتمد — المنفعة المفقودة = صفر.</div>`;
+    lines=`<div class="rule">${L.calc===false?"أُلغي احتساب المنفعة المفقودة لهذه المخالفة — تُحتسب تكاليف الإصلاح فقط.":"لا تُحتسب منفعة مفقودة لهذا النوع من المخالفات حسب الإعدادات المعتمدة — المنفعة المفقودة = صفر."}</div>`;
   }else if(L.method==="rate"){
     const q4=v=>v.toLocaleString("en-US",{maximumFractionDigits:4});
     lines=`<div class="line"><span>فترة الاحتساب</span><b>${c.start?dmy(c.start):"—"} ← ${c.end?dmy(c.end):"—"}${!L.known?` (غير معلوم المدة: ${c.daysTxt?"6 أشهر للسكني و12 شهراً للتجاري والحكومي":(c.maxM===6?"6 أشهر للفئة":"12 شهراً للفئة")+(L.std?" = "+c.days+" يوم":"")})`:""}</b></div>
