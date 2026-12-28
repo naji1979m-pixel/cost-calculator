@@ -1,5 +1,5 @@
 // تشغيل الحاسبة بدون إنترنت بعد أول فتح
-const CACHE = 'water-calc-v2';
+const CACHE = 'water-calc-v3';
 const FILES = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));

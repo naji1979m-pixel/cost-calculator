@@ -188,7 +188,7 @@ background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/sv
       <button type="button" data-m="dates">بالتاريخ</button>
     </div>
     <div id="byDays">
-      <div class="field" id="fDays"><input id="days" inputmode="decimal" autocomplete="off" value="180"><span class="unit" id="durUnit">يوم</span></div>
+      <div class="field" id="fDays"><input id="days" inputmode="decimal" autocomplete="off" value="183"><span class="unit" id="durUnit">يوم</span></div>
       <div class="hint" id="durHint"></div>
     </div>
     <div id="byDates" style="display:none">
@@ -371,6 +371,10 @@ background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/sv
 <script>
 const $=id=>document.getElementById(id);
 const PI=Math.PI;
+/* 6 أشهر = 183 يوماً، 12 شهراً = 365 يوماً، وما عداها 30 يوماً للشهر */
+const m2d=n=>{const y=Math.floor(n/12),m=n-y*12;return y*365+(m>=6?183+(m-6)*30:m*30)};
+const d2m=d=>{const y=Math.floor(d/365),x=d-y*365;return y*12+(x>=183?Math.min(12,6+(x-183)/30):Math.min(6,x/30))};
+const M_TXT='الشهر = 30 يوم، و6 أشهر = 183 يوم، و12 شهر = 365 يوم';
 
 /* يقبل الأرقام العربية ٠-٩ والفاصلة العشرية العربية */
 function norm(str){
@@ -404,7 +408,7 @@ function sync(which){
 function setErr(fid,eid,bad,msg){$(fid).classList.toggle('invalid',bad);$(eid).textContent=bad?msg:'';}
 
 function getDays(){
-  if(mode!=='dates'){const n=num('days');const d=mode==='hours'?n/24:mode==='months'?n*30:n;return{days:d,n:n,ok:n>0};}
+  if(mode!=='dates'){const n=num('days');const d=mode==='hours'?n/24:mode==='months'?m2d(n):n;return{days:d,n:n,ok:n>0};}
   const a=$('from').value,b=$('to').value;
   if(!a||!b){$('dateInfo').textContent='اختر تاريخ البداية والنهاية';return{days:NaN,ok:false,silent:true};}
   const d=Math.round((new Date(b)-new Date(a))/86400000);
@@ -472,10 +476,10 @@ function calc(){
       e:[`Vol = ${g(Q)} × ${g(dd.n)} × 3600 = <span class="a">${f(Vol)} m³</span>`],
       n:`المدة ${g(dd.n)} ساعة = ${(dd.n*3600).toLocaleString('en-US')} ثانية.`});
   } else {
-    const pre=mode==='months'?[`Days = ${g(dd.n)} × 30 = ${g(days)}`]:[];
+    const pre=mode==='months'?[`Days = ${g(dd.n)} شهر = ${g(days)} يوم`]:[];
     S.push({t:'كمية المياه المفقودة',g:'Vol = Q(يوم) × عدد الأيام',
       e:pre.concat([`Vol = ${f(Qd,4)} × ${g(days)} = <span class="a">${f(Vol)} m³</span>`]),
-      n:mode==='dates'?`المدة من ${$('from').value} إلى ${$('to').value} = ${days} يوم.`:mode==='months'?`المدة ${g(dd.n)} شهر × 30 يوم = ${g(days)} يوم.`:`المدة ${g(days)} يوم.`});
+      n:mode==='dates'?`المدة من ${$('from').value} إلى ${$('to').value} = ${days} يوم.`:mode==='months'?`المدة ${g(dd.n)} شهر = ${g(days)} يوم (${M_TXT}).`:`المدة ${g(days)} يوم.`});
   }
   S.push({t:'القيمة المالية',g:'C = Vol × السعر',
     e:[`C = ${f(Vol)} × ${g(p)} = <span class="a">${f(C)} SAR</span>`],
@@ -529,10 +533,10 @@ document.querySelectorAll('#mode button').forEach(b=>b.onclick=()=>{
   const prev=num('days');
   $('byDays').style.display=mode!=='dates'?'':'none';$('byDates').style.display=mode==='dates'?'':'none';
   $('durUnit').textContent=mode==='hours'?'ساعة':mode==='months'?'شهر':'يوم';
-  $('durHint').textContent=mode==='months'?'الشهر = 30 يوم':mode==='hours'?'عدد ساعات التسرب الكلي (لا يُستخدم حقل ساعات التدفق يومياً)':'';
+  $('durHint').textContent=mode==='months'?M_TXT:mode==='hours'?'عدد ساعات التسرب الكلي (لا يُستخدم حقل ساعات التدفق يومياً)':'';
   $('fH').classList.toggle('off',mode==='hours');
-  if(prevMode!==mode&&prevMode!=='dates'&&mode!=='dates'&&prev>0){const dd=prevMode==='hours'?prev/24:prevMode==='months'?prev*30:prev;
-    const nv=mode==='hours'?dd*24:mode==='months'?dd/30:dd;$('days').value=r(nv,4);}
+  if(prevMode!==mode&&prevMode!=='dates'&&mode!=='dates'&&prev>0){const dd=prevMode==='hours'?prev/24:prevMode==='months'?m2d(prev):prev;
+    const nv=mode==='hours'?dd*24:mode==='months'?d2m(dd):dd;$('days').value=r(nv,4);}
   prevMode=mode;
   $('fDays').classList.remove('invalid');$('eDays').textContent='';calc();});
 document.querySelectorAll('input:not([type=date])').forEach(i=>i.addEventListener('focus',()=>setTimeout(()=>{try{i.select()}catch(e){}},0)));
@@ -540,24 +544,24 @@ document.querySelectorAll('input:not([type=date])').forEach(i=>i.addEventListene
 $('copy').onclick=async()=>{if(!lastText)return;
   try{await navigator.clipboard.writeText(lastText);}catch(e){const t=document.createElement('textarea');t.value=lastText;document.body.appendChild(t);t.select();try{document.execCommand('copy')}catch(_){}t.remove();}
   $('toast').style.display='inline';setTimeout(()=>$('toast').style.display='none',1800);};
-$('reset').onclick=()=>{$('dIn').value='1';$('dMm').value='25.4';src='in';$('v').value='1.5';$('days').value='180';$('hrs').value='24';$('hShow').textContent='24';$('p').value='6';prevMode='days';
+$('reset').onclick=()=>{$('dIn').value='1';$('dMm').value='25.4';src='in';$('v').value='1.5';$('days').value='183';$('hrs').value='24';$('hShow').textContent='24';$('p').value='6';prevMode='days';
   document.querySelector('#mode button[data-m=days]').click();};
 calc();
 
 /* ===== الصفحة الثانية: حسب الفئة ===== */
 const RATES=[1.5,1.25,960/360,1191/360];
 const r5=x=>parseFloat(x.toFixed(5));
-const CATS=[{n:'سكني – فيلا',q:270,d:1.5},{n:'سكني – شقة',q:225,d:1.25},{n:'تجاري',q:960,d:960/360},{n:'حكومي',q:1191,d:1191/360}];
+const CATS=[{n:'سكني – فيلا',q:1.5*183,d:1.5},{n:'سكني – شقة',q:1.25*183,d:1.25},{n:'تجاري',q:960/360*365,d:960/360},{n:'حكومي',q:1191/360*365,d:1191/360}];
 let cat=0,lastText2='',qmode='fixed';
-CATS.forEach((c,i)=>{const b=document.createElement('button');b.type='button';b.className='cat';b.innerHTML=`<b>${c.n}</b><span>${c.q.toLocaleString('en-US')} م³ — يومي ${r5(c.d)} م³</span>`;
-  b.onclick=()=>{cat=i;baseQ=c.q;$('qty').value=c.q;$('drate').value=r5(c.d);calc2();};$('cats').appendChild(b);});
-let baseQ=CATS[0].q;$('qty').value=baseQ;
+CATS.forEach((c,i)=>{const b=document.createElement('button');b.type='button';b.className='cat';b.innerHTML=`<b>${c.n}</b><span>${f(c.q,2)} م³ — يومي ${r5(c.d)} م³</span>`;
+  b.onclick=()=>{cat=i;baseQ=c.q;$('qty').value=r5(c.q);$('drate').value=r5(c.d);calc2();};$('cats').appendChild(b);});
+let baseQ=CATS[0].q;$('qty').value=r5(baseQ);
 $('qty').addEventListener('input',()=>{if(qmode==='fixed')baseQ=num('qty');});
 function renderRef2(o){
-  const {u,q,pw,ps,sew,n2,dr}=o, fixed=qmode==='fixed', days=qmode==='months'?n2*30:n2;
+  const {u,q,pw,ps,sew,n2,dr}=o, fixed=qmode==='fixed', days=qmode==='months'?m2d(n2):n2;
   if(!fixed&&dr>0)CATS[cat].d=dr;
   const pW=pw>0?pw:6,pS=ps>0?ps:3,U=u>0?u:1;
-  $('ref2Hint').textContent=fixed?'أقصى استهلاك مفقود لكل فئة حسب الجدول المعتمد':
+  $('ref2Hint').textContent=fixed?'أقصى استهلاك مفقود لكل فئة = المعدل اليومي × 183 يوم للسكني (6 أشهر) أو 365 يوم للتجاري والحكومي (12 شهر)':
     (n2>0?`الكمية لكل فئة لمدة ${qmode==='months'?g(n2)+' شهر':g(n2)+' يوم'} — تزيد وتنقص مع المدة`:'أدخل المدة لعرض الكميات');
   $('ref2Head').innerHTML=`<tr><th>الفئة</th>${fixed?'':'<th>المعدل اليومي م³</th>'}<th>${fixed?'أقصى استهلاك مفقود م³':'الكمية المفقودة م³'}</th><th>مياه (${g(pW)} ريال)</th>${sew?`<th>صرف صحي (${g(pS)} ريال)</th>`:''}<th>الإجمالي ريال</th></tr>`;
   $('ref2').innerHTML=CATS.map((c,i)=>{
@@ -581,7 +585,7 @@ function calc2(){
   const okDur=qmode==='fixed'||n2>0, okDr=qmode==='fixed'||dr>0;
   setErr('fQd','eQd',!okDur,'أدخل مدة أكبر من صفر');
   setErr('fDr','eDr',!okDr,'أدخل معدلاً أكبر من صفر');
-  $('drHint').textContent=dr>0?`الكمية المفقودة = ${r5(dr)} م³ × عدد الأيام (الشهر = 30 يوم = ${f(dr*30,2)} م³)`:'';
+  $('drHint').textContent=dr>0?`الكمية المفقودة = ${r5(dr)} م³ × عدد الأيام (${M_TXT})`:'';
   const fixedQ=qmode==='fixed';
   $('qty').readOnly=!fixedQ;$('fQ').classList.toggle('calcd',!fixedQ);
   $('qSub').textContent=fixedQ?'من الجدول ويمكن تعديلها':'المعدل اليومي × عدد الأيام';
@@ -590,7 +594,7 @@ function calc2(){
   $('r2Box').style.display=ok?'':'none';$('r2Empty').style.display=ok?'none':'';
   if(!ok){if(!fixedQ)$('qty').value='';$('steps2').innerHTML='<div class="empty">ستظهر المعادلة هنا بعد إكمال المدخلات</div>';lastText2='';return;}
   const c=CATS[cat],isStd=q===c.q;
-  const dur=qmode==='days'?n2:qmode==='months'?n2*30:null;   // بالأيام
+  const dur=qmode==='days'?n2:qmode==='months'?m2d(n2):null;   // بالأيام
   const daily=qmode==='fixed'?NaN:dr, base=qmode==='fixed'?q:dr*dur;
   const Q=base*u, W=Q*pw, S=sew?Q*ps:0, T=W+S;
   if(qmode!=='fixed'){$('qty').value=r(Q,2);}
@@ -602,14 +606,14 @@ function calc2(){
   if(qmode==='fixed'){
   St.push({t:'تحديد الكمية المفقودة',g:'الكمية = أقصى استهلاك مفقود للفئة × عدد الوحدات',
     e:[`Q = ${g(q)} × ${g(u)} = <span class="a">${f(Q,2)} m³</span>`],
-    n:isStd?`أقصى استهلاك مفقود لفئة (${c.n}) حسب الجدول المعتمد = ${c.q} م³.`:`تم تعديل الكمية يدوياً (قيمة الجدول لفئة ${c.n} = ${c.q} م³).`});
+    n:isStd?`أقصى استهلاك مفقود لفئة (${c.n}) = ${r5(c.d)} م³/يوم × ${c.n.startsWith('سكني')?183:365} يوم = ${f(c.q,2)} م³.`:`تم تعديل الكمية يدوياً (قيمة الجدول لفئة ${c.n} = ${f(c.q,2)} م³).`});
   } else {
   St.push({t:'المعدل اليومي للفاقد',g:'المعدل اليومي حسب فئة العقار',
     e:[`Daily = <span class="a">${r5(dr)} m³/day</span>`],
     n:`المعدل اليومي لفئة (${c.n}) = ${r5(dr)} م³.`});
   St.push({t:'الكمية المفقودة',g:'الكمية = المعدل اليومي × عدد الأيام × عدد الوحدات',
-    e:(qmode==='months'?[`Days = ${g(n2)} × 30 = <span class="a">${g(dur)}</span>`]:[]).concat([`Q = ${r5(dr)} × ${g(dur)} × ${g(u)} = <span class="a">${f(Q,2)} m³</span>`]),
-    n:(qmode==='months'?`المدة ${g(n2)} شهر × 30 = ${g(dur)} يوم.`:`المدة ${g(n2)} يوم.`)+(base>c.q+1e-6?` ⚠️ الكمية تجاوزت كمية الجدول للفئة (${c.q} م³).`:'')});
+    e:(qmode==='months'?[`Days = ${g(n2)} شهر = <span class="a">${g(dur)}</span>`]:[]).concat([`Q = ${r5(dr)} × ${g(dur)} × ${g(u)} = <span class="a">${f(Q,2)} m³</span>`]),
+    n:(qmode==='months'?`المدة ${g(n2)} شهر = ${g(dur)} يوم.`:`المدة ${g(n2)} يوم.`)+(base>c.q+1e-6?` ⚠️ الكمية تجاوزت كمية الجدول للفئة (${f(c.q,2)} م³).`:'')});
   }
   St.push({t:'المنفعة المفقودة – مياه',g:'المياه = الكمية × سعر متر المياه',
     e:[`W = ${f(Q,2)} × ${g(pw)} = <span class="a">${f(W)} SAR</span>`],n:`سعر متر المياه ${g(pw)} ريال.`});
@@ -639,16 +643,16 @@ document.querySelectorAll('#qmode button').forEach(bt=>bt.onclick=()=>{
   const prev=qmode,pv=num('qdur');qmode=bt.dataset.m;
   document.querySelectorAll('#qmode button').forEach(x=>x.classList.toggle('on',x===bt));
   $('qdurBox').style.display=qmode==='fixed'?'none':'';
-  if(qmode==='fixed')$('qty').value=baseQ;
+  if(qmode==='fixed')$('qty').value=r5(baseQ);
   $('qdurUnit').textContent=qmode==='months'?'شهر':'يوم';
-  if(prev==='days'&&qmode==='months'&&pv>0)$('qdur').value=r(pv/30,4);
-  if(prev==='months'&&qmode==='days'&&pv>0)$('qdur').value=r(pv*30,4);
+  if(prev==='days'&&qmode==='months'&&pv>0)$('qdur').value=r(d2m(pv),4);
+  if(prev==='months'&&qmode==='days'&&pv>0)$('qdur').value=r(m2d(pv),4);
   calc2();});
 $('sew').addEventListener('change',calc2);
 $('copy2').onclick=async()=>{if(!lastText2)return;
   try{await navigator.clipboard.writeText(lastText2);}catch(e){const t=document.createElement('textarea');t.value=lastText2;document.body.appendChild(t);t.select();try{document.execCommand('copy')}catch(_){}t.remove();}
   $('toast2').style.display='inline';setTimeout(()=>$('toast2').style.display='none',1800);};
-$('reset2').onclick=()=>{$('qdur').value='30';$('drate').value='1.5';CATS.forEach((c,i)=>c.d=RATES[i]);document.querySelector('#qmode button[data-m=fixed]').click();cat=0;baseQ=CATS[0].q;$('qty').value=CATS[0].q;$('units').value='1';$('pw').value='6';$('ps').value='3';$('sew').checked=true;calc2();};
+$('reset2').onclick=()=>{$('qdur').value='30';$('drate').value='1.5';CATS.forEach((c,i)=>c.d=RATES[i]);document.querySelector('#qmode button[data-m=fixed]').click();cat=0;baseQ=CATS[0].q;$('qty').value=r5(CATS[0].q);$('units').value='1';$('pw').value='6';$('ps').value='3';$('sew').checked=true;calc2();};
 calc2();
 
 /* ===== التنقل بين الصفحتين ===== */

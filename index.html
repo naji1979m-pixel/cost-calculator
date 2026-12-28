@@ -712,7 +712,7 @@ dialog{background:#0b223c}
     <section class="block">
       <h2>معدلات الفئات</h2>
       <div class="body">
-        <p class="hint" style="margin-top:0">حسب منظم المياه: يُحتسب الاستهلاك المفقود بما لا يتجاوز 6 أشهر للفئة السكنية و12 شهراً للتجاري والحكومي، بسعر آخر شريحة للمتر المكعب.</p>
+        <p class="hint" style="margin-top:0">حسب منظم المياه: يُحتسب الاستهلاك المفقود بما لا يتجاوز 6 أشهر (183 يوماً) للفئة السكنية و12 شهراً (365 يوماً) للتجاري والحكومي، بسعر آخر شريحة للمتر المكعب.</p>
         <div class="tbl"><table class="t">
           <thead><tr><th>الفئة</th><th>أقصى فترة (شهر)</th><th>الاستهلاك الشهري (م³)</th><th>سعر آخر شريحة مياه</th><th>سعر الصرف</th><th class="num">أقصى كمية (م³)</th><th class="num">أقصى قيمة مياه</th></tr></thead>
           <tbody id="rateRows"></tbody>
@@ -1101,6 +1101,10 @@ $("#addPt").onclick=()=>{S.pt.push({d:"",u:"عدد",q:1,p:""});renderAll()};
 /* ================= الحسابات ================= */
 function days(a,b){if(!a||!b)return null;const d=(new Date(b)-new Date(a))/864e5;return d<0?NaN:Math.max(1,Math.round(d))}
 function hours(d1,t1,d2,t2){if(!d1||!d2)return null;const h=(new Date(`${d2}T${t2||"00:00"}`)-new Date(`${d1}T${t1||"00:00"}`))/36e5;return h<0?NaN:Math.round(h*100)/100}
+/* تحويل الأشهر إلى أيام: 6 أشهر = 183 يوماً، 12 شهراً = 365 يوماً، وما عداها 30 يوماً للشهر */
+function monthDays(n){n=num(n);const y=Math.floor(n/12),m=n-y*12;return y*365+(m>=6?183+(m-6)*30:m*30)}
+/* الكمية بالمعدل: std = القاعدة الجديدة (183/365)؛ غير ذلك القاعدة السابقة (180/360) للنماذج المعتمدة والمحفوظة قبلها */
+function rateQty(R,d,std){const max=std?monthDays(R.months):R.months*30,cnt=Math.min(d||0,max);return{max,cnt,capped:(d||0)>max,months:cnt/30,m3:R.monthly/30*cnt}}
 function curRate(){
   if(S.lb.R&&(S.status==="معتمد"||!rates.some(r=>r.name===S.lb.cat)))return S.lb.R;
   const r=rates.find(r=>r.name===S.lb.cat)||rates[0];
@@ -1113,15 +1117,15 @@ function compute(){
   const pt=S.pt.reduce((s,r)=>s+num(r.q)*num(r.p),0)+ext;
   const repair=boq+eq+pt;
   const R=curRate();
-  let d=S.lb.useMax?R.months*30:days(S.lb.start,S.lb.end);
+  if(S.status!=="معتمد")S.lb.std=1;
+  let d=S.lb.useMax?(S.lb.std?monthDays(R.months):R.months*30):days(S.lb.start,S.lb.end);
   const bad=Number.isNaN(d);
-  const months=(d&&!bad)?Math.min(d/30,R.months):0;
-  const capped=(d&&!bad)&&d/30>R.months;
-  const m3=R.monthly*months,water=m3*R.water,sewer=S.lb.sewer?m3*R.sewer:0;
+  const rq=rateQty(R,bad?0:d,S.lb.std),months=rq.months,capped=rq.capped,cnt=rq.cnt,maxD=rq.max;
+  const m3=rq.m3,water=m3*R.water,sewer=S.lb.sewer?m3*R.sewer:0;
   const brH=hours(S.br.brDate,S.br.brTime,S.br.offDate,S.br.offTime);
   const brM3=num(S.br.m3),brVal=brM3*R.water;
   if(noLossNow())return finish({ext,boq,eq,pt,repair,R,d:0,bad:false,months:0,capped:false,m3:0,water:0,sewer:0,brH,brM3:0,brVal:0,noLoss:true});
-  return finish({ext,boq,eq,pt,repair,R,d,bad,months,capped,m3,water,sewer,brH,brM3,brVal});
+  return finish({ext,boq,eq,pt,repair,R,d,bad,months,cnt,maxD,capped,m3,water,sewer,brH,brM3,brVal});
 }
 function finish(c){
   const loss=c.water+c.sewer+c.brVal,lab=num(S.ex.lab),sub=c.repair+loss+lab,vat=S.ex.vat?sub*0.15:0;
@@ -1140,11 +1144,11 @@ function recalc(skipTables){
   const R=c.R;
   if(c.noLoss){$("#lbCalc").innerHTML=`<div class="line"><b>هذه المخالفة بدون منفعة مفقودة</b><b>0.00</b></div><div class="rule">تكلفة الإصلاح ثابتة ${fmt(VRULES[S.info.vtype].fixed||0)} ريال وتُضاف على العميل تلقائياً في الفاتورة، ولا تُحتسب منفعة مفقودة.</div>`}else
   $("#lbCalc").innerHTML=`
-    <div class="line"><span>الأشهر المحتسبة</span><b>${fmt(c.months)} شهر${c.capped?` <span class="warn">(تم التقييد بالحد الأقصى ${R.months} أشهر)</span>`:""}</b></div>
-    <div class="line"><span>الكمية المفقودة = ${fmt(R.monthly)} م³ × ${fmt(c.months)}</span><b>${fmt(c.m3)} م³</b></div>
+    <div class="line"><span>الأيام المحتسبة</span><b>${c.cnt} يوم${c.capped?` <span class="warn">(تم التقييد بالحد الأقصى ${c.maxD} يوم)</span>`:""}</b></div>
+    <div class="line"><span>الكمية المفقودة = ${(R.monthly/30).toLocaleString("en-US",{maximumFractionDigits:4})} م³/يوم × ${c.cnt} يوم</span><b>${fmt(c.m3)} م³</b></div>
     <div class="line"><span>قيمة المياه = ${fmt(c.m3)} × ${fmt(R.water)} ريال</span><b>${fmt(c.water)}</b></div>
     ${S.lb.sewer?`<div class="line"><span>قيمة الصرف = ${fmt(c.m3)} × ${fmt(R.sewer)} ريال</span><b>${fmt(c.sewer)}</b></div>`:""}
-    <div class="rule">فئة ${esc(R.name)}: استهلاك تقديري ${fmt(R.monthly)} م³ شهرياً، بحد أقصى ${R.months} أشهر (${fmt(R.monthly*R.months)} م³)، بسعر آخر شريحة ${fmt(R.water)} ريال/م³.</div>`;
+    <div class="rule">فئة ${esc(R.name)}: استهلاك تقديري ${fmt(R.monthly)} م³ شهرياً، بحد أقصى ${R.months} ${R.months>10?"شهراً":"أشهر"} = ${c.maxD} يوم (${fmt(R.monthly/30*c.maxD)} م³)، بسعر آخر شريحة ${fmt(R.water)} ريال/م³.</div>`;
   $("#brHours").value=Number.isNaN(c.brH)?"وقت الإقفال قبل الكسر":(c.brH??"");
   $("#brCalc").innerHTML=`<div class="line"><span>قيمة المياه الضائعة = ${fmt(c.brM3)} م³ × ${fmt(R.water)} ريال</span><b>${fmt(c.brVal)}</b></div>`;
   $("#summary").innerHTML=`
@@ -1312,9 +1316,9 @@ $("#pasteOk").onclick=()=>{
 function renderRates(){
   $("#rateRows").innerHTML=rates.map((r,k)=>`<tr data-t="${k}"><td>${esc(r.name)}</td>
     ${["max_months","monthly_m3","water_rate","sewer_rate"].map(f=>`<td style="width:110px"><input type="number" step="any" data-tf="${f}" value="${r[f]}" ${ro()}></td>`).join("")}
-    <td class="num">${fmt(num(r.max_months)*num(r.monthly_m3))}</td><td class="num">${fmt(num(r.max_months)*num(r.monthly_m3)*num(r.water_rate))}</td></tr>`).join("");
+    <td class="num">${fmt(monthDays(r.max_months)*num(r.monthly_m3)/30)}</td><td class="num">${fmt(monthDays(r.max_months)*num(r.monthly_m3)/30*num(r.water_rate))}</td></tr>`).join("");
 }
-$("#rateRows").addEventListener("input",e=>{const tr=e.target.closest("tr"),r=rates[+tr.dataset.t];r[e.target.dataset.tf]=num(e.target.value);r._dirty=true;tr.cells[5].textContent=fmt(r.max_months*r.monthly_m3);tr.cells[6].textContent=fmt(r.max_months*r.monthly_m3*r.water_rate)});
+$("#rateRows").addEventListener("input",e=>{const tr=e.target.closest("tr"),r=rates[+tr.dataset.t];r[e.target.dataset.tf]=num(e.target.value);r._dirty=true;tr.cells[5].textContent=fmt(monthDays(r.max_months)*r.monthly_m3/30);tr.cells[6].textContent=fmt(monthDays(r.max_months)*r.monthly_m3/30*r.water_rate)});
 $("#saveRates").onclick=async()=>{
   for(const r of rates.filter(r=>r._dirty)){const {error}=await sb.from("cost_category_rates").update({max_months:r.max_months,monthly_m3:r.monthly_m3,water_rate:r.water_rate,sewer_rate:r.sewer_rate}).eq("name",r.name);if(error){toast("خطأ: "+error.message,5000);return}}
   await loadCatalogs();renderRates();toast("تم حفظ المعدلات");
@@ -1370,7 +1374,7 @@ function buildSheet(c){
   }
   const hrs=c.brH,okH=hrs!=null&&!Number.isNaN(hrs);
   const brDays=okH?`${Math.floor(hrs/24)} يوم و ${fmt(hrs%24)} ساعة`:"";
-  const period=S.lb.useMax?`الحد الأقصى للفئة (${R.months} أشهر)`:`من تاريخ : ${dmy(S.lb.start)}  الى تاريخ : ${dmy(S.lb.end)}`;
+  const period=S.lb.useMax?`الحد الأقصى للفئة (${R.months} ${R.months>10?"شهراً":"أشهر"} = ${c.maxD||c.d||""} يوم)`:`من تاريخ : ${dmy(S.lb.start)}  الى تاريخ : ${dmy(S.lb.end)}`;
   const brPeriod=S.br.brDate?`من تاريخ : ${dmy(S.br.brDate)} ${S.br.brTime||""}  الى تاريخ : ${dmy(S.br.offDate)} ${S.br.offTime||""}`:"من تاريخ :     /     /          الى تاريخ :     /     /";
   const extra=(c.lab?`<tr>${td("تكاليف تقرير التحليل المختبري",{cs:13,c:"b"})}${td(fmt(c.lab),{c:"b"})}${td("ريال",{c:"b"})}</tr>`:"")+(S.ex.vat?`<tr>${td("ضريبة القيمة المضافة 15%",{cs:13,c:"b"})}${td(fmt(c.vat),{c:"b"})}${td("ريال",{c:"b"})}</tr>`:"");
   return `<div class="sheet"><table>
@@ -1464,7 +1468,7 @@ function excelCells(S,c,h){
   m.C29=S.br.brTime||"";m.F29=S.br.repTime||"";m.I29=okH?c.brH:"";m.L29=c.sewer;m.N29=R.name;
   m.F30=c.brM3;
   m.B32=S.br.brDate?"من تاريخ : "+dmy(S.br.brDate)+" "+(S.br.brTime||"")+"   الى تاريخ : "+dmy(S.br.offDate)+" "+(S.br.offTime||""):"من تاريخ :       /      /            الى تاريخ :       /      /";
-  m.J32=S.lb.sewer?(S.lb.useMax?"الحد الأقصى للفئة ("+R.months+" أشهر)":"من تاريخ : "+dmy(S.lb.start)+"   الى تاريخ : "+dmy(S.lb.end)):"—";
+  m.J32=S.lb.sewer?(S.lb.useMax?"الحد الأقصى للفئة ("+R.months+(R.months>10?" شهراً":" أشهر")+" = "+(c.maxD||c.d||"")+" يوم)":"من تاريخ : "+dmy(S.lb.start)+"   الى تاريخ : "+dmy(S.lb.end)):"—";
   m.B34=c.brVal;m.J34=c.sewer;
   m.O36=c.loss;m.O37=c.repair;m.O38=c.total;
   const extra=[];if(c.lab)extra.push("تقرير المختبر "+fmt(c.lab));if(S.ex.vat)extra.push("ضريبة 15% "+fmt(c.vat));
@@ -1738,20 +1742,20 @@ function lossMethod(v){const it=sevItems(v)[0]||{};return LINE_BANDS.has(String(
 function rateOf(name){const r=rates.find(x=>x.name===name)||rates[0];return r?{name:r.name,months:num(r.max_months),monthly:num(r.monthly_m3),water:num(r.water_rate),sewer:num(r.sewer_rate)}:{name:"",months:0,monthly:0,water:0,sewer:0}}
 function calcLoss(p){
   if(p.method==="line"){
-    const D=num(p.dia)*0.0254,A=Math.PI*D*D/4,Q=A*num(p.v),daily=Q*num(p.h)*3600,days=num(p.days)>0?num(p.days):num(p.months)*30,m3=daily*days,val=m3*num(p.price);
+    const D=num(p.dia)*0.0254,A=Math.PI*D*D/4,Q=A*num(p.v),daily=Q*num(p.h)*3600,days=num(p.days)>0?num(p.days):p.std?monthDays(p.months):num(p.months)*30,m3=daily*days,val=m3*num(p.price);
     return{method:"line",D,A,Q,Ls:Q*1000,daily,days,m3,val,repair:num(p.repair),total:val+num(p.repair)};
   }
   const R=rateOf(p.cat);let d=0;
-  if(p.useMax)d=R.months*30;else if(p.start&&p.end){d=Math.max(1,Math.round((new Date(p.end)-new Date(p.start))/864e5))}
-  const months=Math.min(d/30,R.months),m3=R.monthly*months,water=m3*R.water,sewer=p.sewer?m3*R.sewer:0;
-  return{method:"rate",R,d,months,capped:d/30>R.months,m3,water,sewer,val:water+sewer,repair:num(p.repair),total:water+sewer+num(p.repair)};
+  if(p.useMax)d=p.std?monthDays(R.months):R.months*30;else if(p.start&&p.end){d=Math.max(1,Math.round((new Date(p.end)-new Date(p.start))/864e5))}
+  const rq=rateQty(R,d,p.std),months=rq.months,m3=rq.m3,water=m3*R.water,sewer=p.sewer?m3*R.sewer:0;
+  return{method:"rate",R,d,months,cnt:rq.cnt,maxD:rq.max,capped:rq.capped,m3,water,sewer,val:water+sewer,repair:num(p.repair),total:water+sewer+num(p.repair)};
 }
 function defaultParams(v){
   const m=lossMethod(v),it=sevItems(v)[0]||v.items?.[0]||{},vt=matchViolation(it.bnd,it.desc,VIOLATIONS);
   let repair="";const code=(VMAP[vt]||[])[0];const ci=cat.find(c=>c.item_code===code&&c.active&&itemSector(c)===(SECTOR_OF[v.region]||""));if(ci)repair=num(ci.price);
   const d=compDate(v.start);
   const ld=lineDef(v);
-  return{method:m,cat:RATE_PROPS[v.prop]||"سكني – فيلا",start:"",end:d,useMax:true,sewer:false,dia:ld.dia,v:1.5,h:24,months:ld.months||12,days:ld.days?String(ld.days):"",price:6,repair,insp:v.insp||"",note:v.notes||"",estimated:true};
+  return{method:m,cat:RATE_PROPS[v.prop]||"سكني – فيلا",start:"",end:d,useMax:true,sewer:false,dia:ld.dia,v:1.5,h:24,months:ld.months||12,days:ld.days?String(ld.days):"",price:6,repair,insp:v.insp||"",note:v.notes||"",estimated:true,std:1};
 }
 /* جلب الزيارات المطابقة لشرط معيّن على دفعات متتالية (يتفادى انتهاء مهلة الاستعلام) */
 async function fetchVisits(match,label,prog){
@@ -1863,9 +1867,9 @@ function lossStepsHtml(r,p){
     ["الفاقد خلال المدة",`الفاقد اليومي × ${fmt(r.days).replace(".00","")} يوم`,`${fmt(r.m3)} م³`,"كمية الفاقد المائي التقديرية"],
     ["القيمة المالية",`الفاقد × ${fmt(p.price)} ريال`,`${fmt(r.val)} ريال`,"قيمة الفاقد المالي التقديرية"]
   ]:[
-    ["الفئة والمعدل",`${esc(r.R.name)}`,`${fmt(r.R.monthly)} م³/شهر`,`بحد أقصى ${r.R.months} أشهر`],
-    ["مدة المخالفة",p.useMax?"البداية غير معروفة":`${dmy(p.start)} → ${dmy(p.end)}`,`${r.d} يوم`,`${fmt(r.months)} شهر محتسب${r.capped?" (تم التقييد بالحد الأقصى)":""}`],
-    ["الكمية المفقودة",`${fmt(r.R.monthly)} × ${fmt(r.months)}`,`${fmt(r.m3)} م³`,"الاستهلاك التقديري خلال المدة"],
+    ["الفئة والمعدل",`${esc(r.R.name)}`,`${fmt(r.R.monthly)} م³/شهر`,`بحد أقصى ${r.maxD} يوم`],
+    ["مدة المخالفة",p.useMax?"البداية غير معروفة":`${dmy(p.start)} → ${dmy(p.end)}`,`${r.d} يوم`,`${r.cnt} يوم محتسب${r.capped?" (تم التقييد بالحد الأقصى)":""}`],
+    ["الكمية المفقودة",`${(r.R.monthly/30).toLocaleString("en-US",{maximumFractionDigits:4})} م³/يوم × ${r.cnt} يوم`,`${fmt(r.m3)} م³`,"الاستهلاك التقديري خلال المدة"],
     ["قيمة المياه",`${fmt(r.m3)} × ${fmt(r.R.water)} ريال`,`${fmt(r.m3*r.R.water)} ريال`,"سعر آخر شريحة"],
     ...(p.sewer?[["قيمة الصرف",`${fmt(r.m3)} × ${fmt(r.R.sewer)} ريال`,`${fmt(r.sewer)} ريال`,"منفعة الصرف"]]:[])
   ];
@@ -1879,8 +1883,8 @@ function renderLossCalc(){
   $("#lcSteps").innerHTML=`<div class="tbl"><table class="t"><thead><tr><th>م</th><th>الخطوة</th><th>طريقة الحساب</th><th>النتيجة</th><th>المعنى</th></tr></thead><tbody>${rows.map((x,i)=>`<tr><td>${i+1}</td><td>${x[0]}</td><td>${x[1]}</td><td class="num"><b>${x[2]}</b></td><td>${x[3]}</td></tr>`).join("")}</tbody></table></div>
   <div class="summary" style="margin-top:10px"><div class="line"><span>الفاقد المائي التقديري</span><b>${fmt(r.m3)} م³</b></div><div class="line"><span>الفاقد المالي التقديري</span><b>${fmt(r.val)} ريال</b></div>${r.repair?`<div class="line"><span>تكلفة الإصلاح</span><b>${fmt(r.repair)} ريال</b></div>`:""}<div class="line big"><span>الإجمالي التقديري</span><b>${fmt(r.total)} ريال</b></div></div>`;
 }
-$("#lsCalc").addEventListener("input",e=>{if(e.target.id!=="lcNo"&&LC)renderLossCalc()});
-$("#lsCalc").addEventListener("change",e=>{if(e.target.id!=="lcNo"&&LC)renderLossCalc()});
+$("#lsCalc").addEventListener("input",e=>{if(e.target.id!=="lcNo"&&LC){LC.p.std=1;renderLossCalc()}});
+$("#lsCalc").addEventListener("change",e=>{if(e.target.id!=="lcNo"&&LC){LC.p.std=1;renderLossCalc()}});
 $("#lcFetch").onclick=()=>openLossCalc($("#lcNo").value);
 $("#lcClose").onclick=()=>{$("#lsCalc").hidden=true;LC=null};
 $("#lcSave").onclick=async()=>{
@@ -1898,7 +1902,7 @@ $("#lcPdf").onclick=async()=>{
   const [lat,lng]=String(v.coords||"").split(",");
   const kv=(a)=>a.filter(x=>x[1]).map(x=>`<tr><th style="width:38%">${x[0]}</th><td>${esc(x[1])}</td></tr>`).join("");
   const basis=r.method==="line"?`احتُسب الفاقد على أساس توصيلة/كسر بقطر ${p.dia} بوصة، وسرعة تدفق ${p.v} م/ث، وتشغيل ${p.h} ساعة يومياً، لمدة ${fmt(r.days).replace(".00","")} يوماً، وبقيمة ${fmt(p.price)} ريال للمتر المكعب، وذلك حسب إفادة ${esc(p.insp||"المفتش الميداني")}.`
-    :`احتُسب الفاقد بالمعدل لفئة ${esc(r.R.name)}: استهلاك تقديري ${fmt(r.R.monthly)} م³ شهرياً بحد أقصى ${r.R.months} أشهر، بسعر آخر شريحة ${fmt(r.R.water)} ريال للمتر المكعب${p.sewer?` إضافة لمنفعة الصرف ${fmt(r.R.sewer)} ريال للمتر`:""}.`;
+    :`احتُسب الفاقد بالمعدل لفئة ${esc(r.R.name)}: استهلاك تقديري ${fmt(r.R.monthly)} م³ شهرياً بحد أقصى ${r.maxD} يوماً، بسعر آخر شريحة ${fmt(r.R.water)} ريال للمتر المكعب${p.sewer?` إضافة لمنفعة الصرف ${fmt(r.R.sewer)} ريال للمتر`:""}.`;
   const steps=lossStepsHtml(r,p);
   $("#sheetHost").innerHTML=`<div class="sheet" style="width:794px;min-height:1123px;padding:34px 40px;font-size:11px">
    <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:3px solid #0f7ea8;padding-bottom:10px;margin-bottom:12px"><div><div style="font-size:20px;font-weight:700">تقرير احتساب المنفعة المفقودة</div><div style="font-size:12px;margin-top:2px">${esc(it.desc||"")}</div></div><img src="${LOGO}" style="height:42px"></div>
@@ -1962,7 +1966,7 @@ $("#lsPdf").onclick=async()=>{
     // صفحة 1: الملخص
     const sumRows=[["عدد المخالفات",T.n.toLocaleString("en-US")],["محسوبة بالمعدل (سكني / تجاري / حكومي)",T.nRate.toLocaleString("en-US")],["كسور وتعديات على الخطوط",T.nLine.toLocaleString("en-US")],["محتسبة ومعتمدة بإفادة المفتش",T.nSaved.toLocaleString("en-US")],["الفاقد المائي التقديري",fmt(T.m3)+" م³"],["قيمة الفاقد",fmt(T.val)+" ريال"],["تكاليف الإصلاح",fmt(T.repair)+" ريال"],["قيمة المحتسب",fmt(T.saved)+" ريال"],["قيمة التقديري",fmt(T.est)+" ريال"],["الإجمالي",fmt(T.total)+" ريال"]];
     pages.push(`<div style="font-weight:700;font-size:13px;margin:4px 0">الملخص</div>${tbl(["البيان","القيمة"],sumRows.map((r,i)=>`<tr${i===sumRows.length-1?' style="font-weight:700;background:#e2efda"':""}><td>${r[0]}</td><td>${r[1]}</td></tr>`).join(""))}
-      <p style="font-size:9.5px;line-height:1.7;margin:10px 0 0">أسس الاحتساب: السكني والتجاري والحكومي بالمعدل حسب منظم المياه (الاستهلاك الشهري × المدة بحد أقصى 6 أشهر للسكني و12 للتجاري والحكومي × سعر آخر شريحة). الكسور والتعديات على الخطوط هيدروليكياً (مساحة المقطع × سرعة التدفق × مدة التشغيل × سعر المتر) حسب إفادة مأمور الضبط أو المفتش الميداني، وما لم يُحتسب بعد يُقدَّر بافتراضات أولية (سرعة 1.5 م/ث وتسرب 24 ساعة).</p>`);
+      <p style="font-size:9.5px;line-height:1.7;margin:10px 0 0">أسس الاحتساب: السكني والتجاري والحكومي بالمعدل حسب منظم المياه (الاستهلاك الشهري × المدة بحد أقصى 6 أشهر = 183 يوماً للسكني و12 شهراً = 365 يوماً للتجاري والحكومي × سعر آخر شريحة). الكسور والتعديات على الخطوط هيدروليكياً (مساحة المقطع × سرعة التدفق × مدة التشغيل × سعر المتر) حسب إفادة مأمور الضبط أو المفتش الميداني، وما لم يُحتسب بعد يُقدَّر بافتراضات أولية (سرعة 1.5 م/ث وتسرب 24 ساعة).</p>`);
     // التوزيع حسب المحافظة
     const AGP=28,AG1=14;for(let i=0,first=true;i<agg.length;first=false){const n=first?AG1:AGP;const html=(`<div style="font-weight:700;font-size:13px;margin:12px 0 4px">التوزيع حسب المنطقة والمحافظة</div>`+tbl(["المنطقة","المحافظة","العدد","بالمعدل","كسور","محتسبة","الفاقد م³","الإجمالي (ريال)"],agg.slice(i,i+n).map(a=>`<tr><td>${esc(a.region)}</td><td>${esc(a.gov)}</td><td>${a.n}</td><td>${a.nRate}</td><td>${a.nLine}</td><td>${a.nSaved}</td><td>${fmt(a.m3)}</td><td><b>${fmt(a.total)}</b></td></tr>`).join("")+(i+n>=agg.length?`<tr style="font-weight:700;background:#e2efda"><td colspan="2">الإجمالي</td><td>${T.n}</td><td>${T.nRate}</td><td>${T.nLine}</td><td>${T.nSaved}</td><td>${fmt(T.m3)}</td><td>${fmt(T.total)}</td></tr>`:"")));
       if(first)pages[0]+=html;else pages.push(html);i+=n}
