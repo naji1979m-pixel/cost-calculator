@@ -2153,9 +2153,10 @@ const UNI_CATS=["سكني","تجاري","حكومي"];
 const UNI_VEL=1,UNI_D7=7,UNI_HRS=10,UNI_DIA=19;
 /* المنفعة المفقودة: الكسور (خطوط، صمامات، توصيلات، حنفيات، طبات…) بمعادلة سرعة التدفق وقطر الأنبوب — وغيرها (سكني/تجاري/حكومي) بمعدل الفئة */
 const UNI_BREAK=new Set([...LINE_BANDS,"7"]);
-const uniRateCat=prop=>RATE_PROPS[prop]||PROP_CAT[prop]||"";
+const uniRateCat=prop=>prop==="بيت شعبي"?"سكني – بيت شعبي":RATE_PROPS[prop]||PROP_CAT[prop]||"";
 /* جدول المعدل (أقصى منفعة لكل فئة) من بيانات الجدول الموحد: المعدل الشهري = الاستهلاك اليومي × 30 */
-const uniRates=()=>(UB()?.maxBenefit||[]).map(x=>({name:x.cat,monthly:num(x.daily)*30,max:num(x.max),months:Math.round(num(x.days)/30)}));
+const UNI_XCAT=[{name:"سكني – بيت شعبي",monthly:1.25*30,max:228.75,months:6},{name:"سكني – أخرى",monthly:1.5*30,max:274.5,months:6}];
+const uniRates=()=>(UB()?.maxBenefit||[]).map(x=>({name:x.cat,monthly:num(x.daily)*30,max:num(x.max),months:Math.round(num(x.days)/30)})).concat(UNI_XCAT.filter(x=>!(UB()?.maxBenefit||[]).some(m=>m.cat===x.name)));
 /* عدد الوحدات (L.nu) للسكني فقط؛ التجاري والحكومي وحدة واحدة دائماً.
    L.units صيغة سابقة: تُقرأ فقط للنماذج المعتمدة المحفوظة بها حتى لا يتغير مبلغها، والمسودات تتحول تلقائياً */
 const uniUnitN=v=>Math.max(0,Math.floor(num(v)));
@@ -2189,11 +2190,14 @@ function uniAutoLoss(){const L=U.lb,b=String(U.info.band||"");L.v=2;L.areaHyd=fa
   else if(/صرف\s*فقط/.test(fm)){if(L.method!=="hyd")L.method="rate";L.wOff=true;L.sewer=true}
   else if(fm&&L.method==="break")L.method="rate";
   uniComHyd()}
-/* اختيار الطريقة: التجاري والحكومي بالمقطع المثقوب. السكني بالمعدل، وإذا زاد مسطح البناء عن 1000 م² فبالمقطع المثقوب.
+/* اختيار الطريقة: التجاري والحكومي بالمقطع المثقوب. السكني أقل من 1000 م² بالمعدل، و1000 م² فأكثر بالمقطع المثقوب.
    النماذج المعتمدة لا تتغير */
-const UNI_AREA=1000,uniBig=()=>uniRes()&&num(U.lb.area)>UNI_AREA;
+const UNI_AREA=1000,uniBig=()=>uniRes()&&num(U.lb.area)>=UNI_AREA;
+/* قواعد «نموذج تكاليف الإصلاح والمنفعة المفقودة v7» (L.v7) لكل نموذج غير معتمد: الكسر ساعة واحدة مياه فقط،
+   والقطر وساعات الضخ إدخال إلزامي. القيم الافتراضية السابقة (19 ملم / 10 ساعات) في المسودات تُفرَّغ ليُدخل الموظف الفعلي */
+function uniV7(){const L=U.lb;if(L.v7)return;L.v7=1;if(num(L.dia)===UNI_DIA)L.dia="";if(num(L.hrs)===UNI_HRS)L.hrs=""}
 function uniComHyd(){const L=U.lb;if(U.status==="معتمد")return false;
-  L.std=1;const com=!!L.rcat&&!uniRes(),big=uniBig();
+  L.std=1;uniV7();const com=!!L.rcat&&!uniRes(),big=uniBig();
   if(L.areaHyd&&(L.method!=="hyd"||com||!big)){L.areaHyd=false;if(L.method==="hyd"&&!com){L.method="rate";return true}}
   if(L.method!=="rate"||!L.rcat||(!com&&!big))return false;
   L.method="hyd";L.cat=com?L.rcat:"سكني";L.areaHyd=!com;return true}
@@ -2201,7 +2205,7 @@ const uniAreaTxt=()=>U.lb.cat==="سكني"&&num(U.lb.area)?" — مسطح الب
 let U=null,uniReady=false,uniLoading=null;
 function uniBlank(){return{info:{no:"",name:"",id:"",ptype:"مخالف",band:"",date:"",sector:"",unit:"",branch:"",region:"",gov:"",agr:""},
   boq:[{k:"",q:1,p:""}],emerg:false,vat:false,eq:[],ext:{size:"",type:"",len:"",price:""},pt:[],
-  lb:{v:2,method:"rate",rcat:"",known:true,start:"",end:"",d7:UNI_D7,hrs:UNI_HRS,dia:UNI_DIA,vel:UNI_VEL,cat:"سكني",ccat:"سكني – فيلا",sewer:true,area:""},
+  lb:{v:2,method:"rate",rcat:"",known:true,start:"",end:"",d7:UNI_D7,hrs:"",dia:"",vel:UNI_VEL,cat:"سكني",ccat:"سكني – فيلا",sewer:true,area:"",sewStart:""},
   br:{repDate:"",repTime:"",brDate:"",brTime:"",offDate:"",offTime:"",dia:""},sign:{cs:"",om:""},visit:null}}
 function uniSave(){try{localStorage.setItem(UNI_KEY,JSON.stringify(U))}catch(e){}}
 function uniLoadDraft(){try{const d=JSON.parse(localStorage.getItem(UNI_KEY)||"null");if(d&&d.info)return Object.assign(uniBlank(),d,{lb:Object.assign(uniBlank().lb,d.lb||{}),br:Object.assign(uniBlank().br,d.br||{})})}catch(e){}return uniBlank()}
@@ -2361,9 +2365,10 @@ function uniCompute(){
     c.daily=c.mix.reduce((a,x)=>a+x.R.monthly/30*x.n,0);c.m3=c.mix.reduce((a,x)=>a+x.m3,0);
     c.daysTxt=unk&&new Set(c.mix.map(x=>x.mo)).size>1?"سكني 180 يوم / تجاري وحكومي 360 يوم":"";
   }else if(L.method==="break"){
-    c.hours=uniBreakHours();const d=num(U.br.dia)||num(L.dia);
+    c.hours=uniBreakHours();const d=num(U.br.dia)||(L.v7?0:num(L.dia));
     c.area=Math.PI*Math.pow(d/2000,2);c.dia=d;
     c.m3=c.hours?c.area*num(L.vel||1)*c.hours*3600:0;c.days=c.hours?Math.ceil(c.hours/24):0;
+    if(L.v7){c.m3=c.area*(num(L.vel)||UNI_VEL)*3600;c.days=0;c.daysTxt="ساعة واحدة"}
     c.start=U.br.brDate;c.end=U.br.offDate;
   }else{
     c.end=L.end;c.start=unk?(L.end?uniAddMonths(L.end,-c.months):""):L.start;
@@ -2375,12 +2380,17 @@ function uniCompute(){
       if(unk)c.days=M.days;
       c.m3raw=c.daily*c.days;c.m3=Math.min(c.m3raw,c.max);c.capped=c.m3raw>c.max;
     }else{
-      c.eff=Math.round(c.days*num(L.d7)/7);c.hrs=c.eff*num(L.hrs);
+      const d7=L.v7?Math.min(7,num(L.d7)||UNI_D7):num(L.d7),vel=L.v7?num(L.vel)||UNI_VEL:num(L.vel);c.d7=d7;c.eff=Math.round(c.days*d7/7);c.hrs=c.eff*num(L.hrs);
       c.dia=num(L.dia);c.area=Math.PI*Math.pow(c.dia/2000,2);
-      c.m3=c.area*num(L.vel)*c.hrs*3600;
+      c.m3=c.area*vel*c.hrs*3600;
     }
   }
-  c.water=L.wOff?0:c.m3*c.wRate;c.sewer=L.sewer?c.m3*c.sRate:0;c.loss=c.water+c.sewer;
+  c.water=L.wOff?0:c.m3*c.wRate;/* الصرف: لا يُحتسب للكسور، ويبدأ من تاريخ اتفاقية الصرف إن كان بعد بداية المخالفة */
+  c.sewOn=!!L.sewer&&L.method!=="none"&&!(L.method==="break"&&L.v7);c.sDays=c.days;c.sm3=c.m3;
+  if(c.sewOn&&(L.method==="rate"||L.method==="hyd")&&L.sewStart&&c.start&&c.end&&L.sewStart>c.start){
+    c.sDays=L.sewStart>c.end?0:Math.min(c.days,uniDays(L.sewStart,c.end));c.sewCut=true;
+    c.sm3=L.method==="rate"?(c.days?c.m3*c.sDays/c.days:0):c.area*(num(L.vel)||UNI_VEL)*Math.round(c.sDays*c.d7/7)*num(L.hrs)*3600}
+  c.sewer=c.sewOn?c.sm3*c.sRate:0;c.loss=c.water+c.sewer;
   c.sub=c.repair+c.loss;c.vat=U.vat?c.sub*0.15:0;c.total=c.sub+c.vat;
   return c;
 }
@@ -2426,7 +2436,7 @@ function uniRender(){
       ${uniF("اسم المخالف","info.name")}
       ${uniF("رقم الهوية / رقم المنشأة الموحد","info.id",{ltr:1})}
       ${uniF("نوع المخالف (نوع الزيارة)","info.ptype",{list:"uPtypes"})}<datalist id="uPtypes">${[...new Set(["زيارة غير مجدولة","زيارة مجدولة",...LISTS.ptype])].map(x=>`<option value="${esc(x)}">`).join("")}</datalist>
-      ${uniF("نوع العقار","info.prop",{list:"uProps"})}<datalist id="uProps">${[...new Set(["مبنى سكني","فيلا","شقة","منشأة تجارية","منشأة حكومية",...Object.keys(PROP_CAT||{})])].map(x=>`<option value="${esc(x)}">`).join("")}</datalist>
+      ${uniF("نوع العقار","info.prop",{list:"uProps"})}<datalist id="uProps">${[...new Set(["مبنى سكني","فيلا","شقة","بيت شعبي","منشأة تجارية","منشأة حكومية",...Object.keys(PROP_CAT||{})])].map(x=>`<option value="${esc(x)}">`).join("")}</datalist>
       ${FROMFILE&&I.band&&U.visit.matched?uniF("نوع المخالفة (البند)","info.band",{full:1,show:I.band+" - "+(uniV()[+I.band-1]||"")}):`<div class="f vs" style="grid-column:1/-1"><span>نوع المخالفة (البند)</span><span class="vs-box"><input type="search" class="vs-q" autocomplete="off" enterkeyhint="search" aria-label="بحث في أنواع المخالفات" placeholder="اكتب اسم المخالفة أو رقم البند، أو اختر من القائمة"><select data-u="info.band" aria-label="نوع المخالفة">${uniBandOpts()}</select></span><div class="vs-list" role="listbox" hidden></div></div>`}
       ${uniF("المنطقة (القطاع)","info.region",{sel:uniOpts([...new Set([...Object.keys(REGIONS),I.region].filter(Boolean))].sort(),I.region,"—")})}
       ${uniF("المحافظة","info.gov",{sel:uniOpts([...new Set([...govsOf(I.region),I.gov].filter(Boolean))],I.gov,"—")})}
@@ -2471,7 +2481,7 @@ function uniRender(){
     <div class="body">
       <div class="grid">
         <label class="uloss-on"><input type="checkbox" data-u="lb.calc"${L.method!=="none"?" checked":""}><span><b>احتساب المنفعة المفقودة</b><small>${L.method!=="none"?"أزل العلامة إذا كانت المخالفة لا تحتاج منفعة مفقودة":"ضع العلامة لاحتساب المنفعة المفقودة لهذه المخالفة"}</small></span></label>
-        ${L.method==="none"?"":uniField("طريقة الاحتساب","lb.method",{sel:[["none","لا تُحتسب منفعة مفقودة لهذه المخالفة (حسب الإعدادات المعتمدة)"],["rate","حسب معدل الفئة (سكني حتى 1000 م²)"],["break","كسر — حسب سرعة التدفق وقطر الأنبوب"],["hyd","معادلة المقطع المثقوب (تجاري / حكومي / سكني أكثر من 1000 م² / منشأة تشكل المياه عنصراً أساسياً)"],["cons","حسب الاستهلاك التقديري (أقصى المنفعة)"]].filter(([v])=>(v!=="cons"&&v!=="none")||L.method===v).map(([v,t])=>`<option value="${v}"${L.method===v?" selected":""}>${t}</option>`).join(""),full:1})}
+        ${L.method==="none"?"":uniField("طريقة الاحتساب","lb.method",{sel:[["none","لا تُحتسب منفعة مفقودة لهذه المخالفة (حسب الإعدادات المعتمدة)"],["rate","حسب معدل الفئة (سكني أقل من 1000 م²)"],["break","كسر — حسب سرعة التدفق وقطر الأنبوب"],["hyd","معادلة المقطع المثقوب (تجاري / حكومي / سكني 1000 م² فأكثر / منشأة تشكل المياه عنصراً أساسياً)"],["cons","حسب الاستهلاك التقديري (أقصى المنفعة)"]].filter(([v])=>(v!=="cons"&&v!=="none")||L.method===v).map(([v,t])=>`<option value="${v}"${L.method===v?" selected":""}>${t}</option>`).join(""),full:1})}
         ${L.method!=="break"&&L.method!=="none"?`${uniField("مدة المخالفة","lb.known",{sel:`<option value="1"${L.known?" selected":""}>معلوم المدة</option><option value="0"${!L.known?" selected":""}>غير معلوم المدة</option>`})}
           ${L.method==="rate"?uniField("الفئة","lb.rcat",{sel:uniOpts(uniRates().map(r=>r.name),L.rcat)}):L.method==="cons"?uniField("الفئة","lb.ccat",{sel:uniOpts((UB().maxBenefit||[]).map(x=>x.cat),L.ccat)}):uniField("فئة المخالف","lb.cat",{sel:uniOpts(UNI_CATS,L.cat)})}
           ${(L.method==="rate"&&uniRes())||(L.method==="hyd"&&L.cat==="سكني")?`<label class="f"><span>📐 مساحة مسطح البناء (م²)</span><input data-u="lb.area" type="text" inputmode="decimal" autocomplete="off" placeholder="مثال: 450" value="${esc(L.area??"")}"></label>`:""}
@@ -2479,12 +2489,14 @@ function uniRender(){
           ${L.known?uniField("تاريخ بداية المخالفة","lb.start",{type:"date"}):""}
           ${uniField(L.known?"تاريخ نهاية المخالفة":"تاريخ اكتشاف المخالفة","lb.end",{type:"date"})}`:""}
         ${L.method==="hyd"&&L.essAuto?`<div class="rule" style="grid-column:1/-1">تم اختيار هذه الطريقة تلقائياً لأن اسم المخالف أو ملاحظات المفتش تدل على نشاط تشكل المياه عنصراً أساسياً فيه («${esc(L.essAuto)}») — المادة 37 البند 5. إذا لم ينطبق ذلك ${L.cat==="سكني"?"غيّر طريقة الاحتساب إلى «حسب معدل الفئة».":"فالطريقة تبقى كما هي لأن التجاري والحكومي يُحتسبان بالمقطع المثقوب."}</div>`:""}
-        ${L.method==="rate"&&uniRes()&&U.status!=="معتمد"?`<div class="rule${num(L.area)?"":" warn"}" style="grid-column:1/-1">${num(L.area)?`مسطح البناء لا يزيد عن ${UNI_AREA} م² — الاحتساب بمعدل الفئة.`:`أدخل مساحة مسطح البناء: حتى ${UNI_AREA} م² بمعدل الفئة، وأكثر من ${UNI_AREA} م² بمعادلة المقطع المثقوب.`}</div>`:""}
-        ${L.areaHyd?`<div class="rule" style="grid-column:1/-1">مسطح البناء أكثر من ${UNI_AREA} م² — الاحتساب بمعادلة المقطع المثقوب.</div>`:""}
-        ${L.method==="hyd"&&U.status!=="معتمد"?`<div class="rule warn" style="grid-column:1/-1">راجع قطر التوصيلة وأيام وساعات الضخ وسرعة التدفق حسب الواقع والإثبات — القيم المعبأة افتراضية (${UNI_DIA} ملم، ${UNI_D7} أيام، ${UNI_HRS} ساعات، ${UNI_VEL} م/ث) وتؤثر مباشرة على المبلغ.</div>`:""}
-        ${L.method==="hyd"?`${uniField("قطر التوصيلة / المقطع المثقوب (ملم)","lb.dia",{type:"number",min:0,step:"0.1"})}${uniField("عدد أيام الضخ بالأسبوع","lb.d7",{type:"number",min:1,step:1})}${uniField("عدد ساعات الضخ يومياً","lb.hrs",{type:"number",min:0,step:"0.5"})}${uniField("سرعة التدفق (م/ث)","lb.vel",{type:"number",min:0,step:"0.1"})}`:""}
-        ${L.method==="break"?`${uniField("تاريخ البلاغ","br.repDate",{type:"date"})}${uniField("وقت البلاغ","br.repTime",{type:"time"})}${uniField("تاريخ وقوع الكسر","br.brDate",{type:"date"})}${uniField("وقت وقوع الكسر","br.brTime",{type:"time"})}${uniField("تاريخ بدء إقفال المياه","br.offDate",{type:"date"})}${uniField("وقت بدء إقفال المياه","br.offTime",{type:"time"})}${uniField("قطر الكسر (ملم)","br.dia",{type:"number",min:0,step:"0.1"})}${uniField("سرعة التدفق (م/ث)","lb.vel",{type:"number",min:0,step:"0.1"})}`:""}
-        ${L.method==="none"?"":`<label class="f" style="justify-content:flex-end"><span style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-u="lb.sewer"${L.sewer?" checked":""}> احتساب منفعة الصرف الصحي (${UNI_SEWER} ريال/م³)</span></label>`}
+        ${L.method==="rate"&&uniRes()&&U.status!=="معتمد"?`<div class="rule${num(L.area)?"":" warn"}" style="grid-column:1/-1">${num(L.area)?`مسطح البناء أقل من ${UNI_AREA} م² — الاحتساب بمعدل الفئة.`:`أدخل مساحة مسطح البناء: أقل من ${UNI_AREA} م² بمعدل الفئة، و${UNI_AREA} م² فأكثر بمعادلة المقطع المثقوب.`}</div>`:""}
+        ${L.areaHyd?`<div class="rule" style="grid-column:1/-1">مسطح البناء ${UNI_AREA} م² فأكثر — الاحتساب بمعادلة المقطع المثقوب.</div>`:""}
+        ${L.method==="hyd"&&U.status!=="معتمد"?`<div class="rule warn" style="grid-column:1/-1">أدخل قطر التوصيلة وساعات الضخ اليومية الفعلية حسب المحضر وبيان التشغيل — لا يُعتمد النموذج بدونهما. أيام الضخ (${UNI_D7}) وسرعة التدفق (${UNI_VEL} م/ث) افتراضية عند عدم توفر البيانات.</div>`:""}
+        ${L.method==="hyd"?`${uniField("قطر التوصيلة / المقطع المثقوب (ملم)","lb.dia",{type:"number",min:0,step:"0.1",ph:"إلزامي"})}${uniField("عدد أيام الضخ بالأسبوع","lb.d7",{type:"number",min:1,step:1})}${uniField("عدد ساعات الضخ يومياً","lb.hrs",{type:"number",min:0,step:"0.5",ph:"إلزامي"})}${uniField("سرعة التدفق (م/ث)","lb.vel",{type:"number",min:0,step:"0.1"})}`:""}
+        ${L.method==="break"?`${uniField("تاريخ البلاغ","br.repDate",{type:"date"})}${uniField("وقت البلاغ","br.repTime",{type:"time"})}${uniField("تاريخ وقوع الكسر","br.brDate",{type:"date"})}${uniField("وقت وقوع الكسر","br.brTime",{type:"time"})}${uniField("تاريخ بدء إقفال المياه","br.offDate",{type:"date"})}${uniField("وقت بدء إقفال المياه","br.offTime",{type:"time"})}${uniField("قطر الكسر (ملم)","br.dia",{type:"number",min:0,step:"0.1",ph:"إلزامي"})}${uniField("سرعة التدفق (م/ث)","lb.vel",{type:"number",min:0,step:"0.1"})}`:""}
+        ${L.method==="break"&&L.v7?`<div class="rule" style="grid-column:1/-1">الكسور تُحتسب لساعة واحدة فقط ومياه بدون صرف، وتواريخ الكسر والإقفال للتوثيق.</div>`:""}
+        ${L.method==="none"||(L.method==="break"&&L.v7)?"":`<label class="f" style="justify-content:flex-end"><span style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-u="lb.sewer"${L.sewer?" checked":""}> احتساب منفعة الصرف الصحي (${UNI_SEWER} ريال/م³)</span></label>`}
+        ${L.sewer&&(L.method==="rate"||L.method==="hyd")?uniField("تاريخ بدء اتفاقية الصرف (إن كان بعد بداية المخالفة)","lb.sewStart",{type:"date"}):""}
       </div>
       <div class="calc" id="uLossCalc"></div>
     </div>
@@ -2521,7 +2533,7 @@ function uniVisitCard(){const v=U.visit;if(!v)return"";
   ${(v.items||[]).map(x=>`<div class="line"><span>البند ${esc(x.bnd||"")}</span><b style="font-weight:500">${esc(x.desc||"")}${x.sev?` — ${esc(x.sev)}`:""}</b></div>`).join("")}
   ${v.matched?"":`<div class="rule warn">لم يتم التعرف على نوع المخالفة تلقائياً — اختره يدوياً.</div>`}</div>`}
 function uniSet(key,val){const ks=key.split(".");let o=U;for(let i=0;i<ks.length-1;i++)o=o[ks[i]];o[ks.at(-1)]=val}
-const UNI_RERENDER=new Set(["info.band","info.region","info.gov","lb.method","lb.known","lb.rcat","lb.cat","emerg","vat"]);
+const UNI_RERENDER=new Set(["info.band","info.region","info.gov","lb.method","lb.known","lb.rcat","lb.cat","lb.sewer","emerg","vat"]);
 function uniBind(){
   const host=$("#tab-unified");
   host.querySelectorAll("[data-u]").forEach(el=>{const key=el.dataset.u;
@@ -2529,7 +2541,7 @@ function uniBind(){
       if(key==="lb.method"){U.lb.essAuto="";
         if(v==="rate"&&U.lb.cat!=="سكني"){U.lb.method="hyd";toast("التجاري والحكومي يُحتسبان بمعادلة المقطع المثقوب. للسكني غيّر فئة المخالف أولاً.",5000)}
         else if(v==="rate"&&!uniRes())U.lb.rcat=uniRates().find(x=>x.name.startsWith("سكني"))?.name||U.lb.rcat}
-      if(key==="lb.method"&&v==="rate"&&U.lb.method==="rate"&&uniBig())toast("مسطح البناء أكثر من "+UNI_AREA+" م² — يُحتسب بمعادلة المقطع المثقوب",4000);
+      if(key==="lb.method"&&v==="rate"&&U.lb.method==="rate"&&uniBig())toast("مسطح البناء "+UNI_AREA+" م² فأكثر — يُحتسب بمعادلة المقطع المثقوب",4000);
       if(key==="lb.area"){const cl=String(v).replace(/[٠-٩]/g,d=>d.charCodeAt(0)-1632).replace(/٫/g,".").replace(/[^\d.]/g,"");if(cl!==v)el.value=cl;U.lb.area=cl;
         const had=!!num(prevArea);const sw=uniComHyd();uniSave();
         if(sw||had!==!!num(cl)){uniRender();const x=$('#tab-unified [data-u="lb.area"]');if(x){x.focus({preventScroll:true});x.setSelectionRange(x.value.length,x.value.length)}}else uniRecalc();return}
@@ -2594,12 +2606,12 @@ function uniRecalc(){
       <div class="line"><span>عدد أيام المخالفة</span><b>${c.daysTxt||(c.days||0)+" يوم"}</b></div>
       ${c.mix.map(x=>`<div class="line"><span>${esc(x.R.name)}: ${x.R.name.startsWith("سكني")||x.n>1?x.n+" وحدة × ":""}${L.known||L.std?q4(x.R.monthly/30)+" م³/يوم × "+(c.days||0)+" يوم":fmt(x.R.monthly)+" م³/شهر × "+(x.mo===6?"6 أشهر":"12 شهراً")}</span><b>${fmt(x.m3)} م³</b></div>`).join("")}`;
   }else if(L.method==="break"){
-    lines=`<div class="line"><span>مدة التسريب</span><b>${c.hours?fmt(c.hours)+" ساعة":"أدخل تاريخ ووقت الكسر والإقفال"}</b></div>
+    lines=`${L.v7?`<div class="line"><span>المدة المحتسبة</span><b>ساعة واحدة (3600 ثانية)</b></div>`:""}<div class="line"><span>مدة التسريب${L.v7?" الفعلية (للتوثيق)":""}</span><b>${c.hours?fmt(c.hours)+" ساعة":"أدخل تاريخ ووقت الكسر والإقفال"}</b></div>
       <div class="line"><span>مساحة مقطع الكسر (قطر ${fmt(c.dia||0)} ملم)</span><b dir="ltr">${(c.area||0).toFixed(6)} م²</b></div>`;
   }else{
     lines=`<div class="line"><span>فترة الاحتساب</span><b>${c.start?dmy(c.start):"—"} ← ${c.end?dmy(c.end):"—"}${!L.known?` (غير معلوم المدة: ${L.method==="cons"?c.days+" يوم":(c.months>10?c.months+" شهراً":c.months+" أشهر")+(L.std?" = "+c.days+" يوم":"")})`:""}</b></div>
       <div class="line"><span>عدد أيام المخالفة</span><b>${c.days||0} يوم</b></div>`;
-    if(L.method==="hyd")lines+=`<div class="line"><span>أيام الضخ الفعلية (${num(L.d7)} أيام/أسبوع)</span><b>${c.eff||0} يوم</b></div>
+    if(L.method==="hyd")lines+=`<div class="line"><span>أيام الضخ الفعلية (${c.d7} أيام/أسبوع)</span><b>${c.eff||0} يوم</b></div>
       <div class="line"><span>ساعات الضخ (${num(L.hrs)} ساعة/يوم)</span><b>${fmt(c.hrs||0)} ساعة</b></div>
       <div class="line"><span>مساحة مقطع الأنبوب (قطر ${fmt(c.dia||0)} ملم)</span><b dir="ltr">${(c.area||0).toFixed(6)} م²</b></div>`;
     else lines+=`<div class="line"><span>الاستهلاك التقديري اليومي (${esc(L.ccat)})</span><b>${(c.daily||0).toLocaleString("en-US",{maximumFractionDigits:3})} م³/يوم</b></div>
@@ -2607,9 +2619,9 @@ function uniRecalc(){
   }
   $("#uLossCalc").innerHTML=lines+`<div class="line"><span>كمية المياه المفقودة</span><b>${fmt(c.m3)} م³</b></div>
     <div class="line"><span>قيمة المياه (${fmt(c.wRate).replace(".00","")} ريال/م³)</span><b>${fmt(c.water)}</b></div>
-    <div class="line"><span>قيمة الصرف الصحي (${fmt(c.sRate).replace(".00","")} ريال/م³)</span><b>${L.sewer?fmt(c.sewer):"غير محتسب"}</b></div>
+    <div class="line"><span>قيمة الصرف الصحي (${fmt(c.sRate).replace(".00","")} ريال/م³)</span><b>${c.sewOn?fmt(c.sewer):"غير محتسب"}</b></div>${c.sewCut?`<div class="line"><span>أيام احتساب الصرف (من تاريخ الاتفاقية)</span><b>${c.sDays} يوم — ${fmt(c.sm3)} م³</b></div>${c.sDays?"":`<div class="rule warn">تاريخ اتفاقية الصرف بعد نهاية المخالفة — لا يُحتسب صرف.</div>`}`:""}
     <div class="line" style="border-top:1px solid var(--line);margin-top:4px;padding-top:6px"><span><b>المنفعة المفقودة</b></span><b>${fmt(c.loss)} ريال</b></div>
-    ${L.method==="hyd"?`<div class="rule">${L.essAuto?"المعادلة (المادة 37 البند 5)":"معادلة المقطع المثقوب"}: مساحة المقطع π × (القطر ÷ 2000)² × سرعة التدفق × زمن الضخ (الساعات × 3600 ثانية) × ${UNI_WATER} ريال</div>`:L.method==="break"?`<div class="rule">المعادلة: π × (قطر الأنبوب ÷ 2000)² × سرعة التدفق × ساعات التسريب × 3600</div>`:L.method==="rate"?((L.known||L.std)?`<div class="rule">المعادلة: ${uniRes()?"عدد الوحدات × ":""}المعدل اليومي × عدد الأيام × ${UNI_WATER} ريال (أعلى شريحة)</div>`:`<div class="rule">المعادلة: ${uniRes()?"عدد الوحدات × ":""}المعدل الشهري × ${UNI_WATER} ريال (أعلى شريحة) × عدد الأشهر</div>`):""}`;
+    ${L.method==="hyd"?`<div class="rule">${L.essAuto?"المعادلة (المادة 37 البند 5)":"معادلة المقطع المثقوب"}: مساحة المقطع π × (القطر ÷ 2000)² × سرعة التدفق × زمن الضخ (الساعات × 3600 ثانية) × ${UNI_WATER} ريال</div>`:L.method==="break"?`<div class="rule">المعادلة: π × (قطر الأنبوب ÷ 2000)² × سرعة التدفق × ${L.v7?"3600 ثانية (ساعة واحدة) × "+UNI_WATER+" ريال":"ساعات التسريب × 3600"}</div>`:L.method==="rate"?((L.known||L.std)?`<div class="rule">المعادلة: ${uniRes()?"عدد الوحدات × ":""}المعدل اليومي × عدد الأيام × ${UNI_WATER} ريال (أعلى شريحة)</div>`:`<div class="rule">المعادلة: ${uniRes()?"عدد الوحدات × ":""}المعدل الشهري × ${UNI_WATER} ريال (أعلى شريحة) × عدد الأشهر</div>`):""}`;
   $("#uTotalCalc").innerHTML=`<div class="line"><span>المنفعة المفقودة</span><b>${fmt(c.loss)}</b></div><div class="line"><span>تكاليف الإصلاح</span><b>${fmt(c.repair)}</b></div>
     ${U.vat?`<div class="line" style="border-top:1px solid var(--line);margin-top:4px;padding-top:6px"><span>الإجمالي قبل الضريبة</span><b>${fmt(c.sub)}</b></div><div class="line"><span>ضريبة القيمة المضافة 15%</span><b>${fmt(c.vat)}</b></div>`:""}
     <div class="line" style="border-top:1px solid var(--line);margin-top:4px;padding-top:6px;font-size:1.05rem"><span><b>الإجمالي لتكاليف الإصلاح والمنفعة المفقودة${U.vat?" شامل الضريبة":""}</b></span><b>${fmt(c.total)} ريال</b></div>`;
@@ -2618,7 +2630,8 @@ function uniRecalc(){
 }
 function uniMissing(c){const I=U.info,m=[];if(!I.no)m.push("رقم المخالفة");if(!c.repair&&uniCatalog(I.band))m.push("بنود تكاليف الإصلاح");if(!I.name)m.push("اسم المخالف");if(!I.band)m.push("نوع المخالفة");if(!I.date)m.push("التاريخ");
   if(U.boq.some(r=>{const it=uniItem(r.k);return it&&it.p==null&&!num(r.p)}))m.push("سعر البنود غير المسعّرة");
-  if(U.lb.method==="none"){}else if(U.lb.method==="break"){if(!c.hours)m.push("تاريخ ووقت الكسر والإقفال")}else if(!c.days)m.push("تواريخ المخالفة");
+  if(U.lb.method==="none"){}else if(U.lb.method==="break"){if(!c.hours)m.push("تاريخ ووقت الكسر والإقفال");if(U.lb.v7&&!num(U.br.dia))m.push("قطر الكسر")}else if(!c.days)m.push("تواريخ المخالفة");
+  if(U.lb.method==="hyd"&&U.lb.v7){if(!num(U.lb.dia))m.push("قطر التوصيلة");if(!num(U.lb.hrs))m.push("ساعات الضخ اليومية");else if(num(U.lb.hrs)>24)m.push("ساعات ضخ صحيحة (24 فأقل)")}
   return m}
 async function uniLookup(raw){
   let no=String(raw||"").trim().toUpperCase();if(/^\d+$/.test(no))no="SWA-"+no;if(!/^SWA-\d+$/.test(no)){toast("أدخل رقم زيارة صحيح");return}
@@ -2676,12 +2689,12 @@ ${body}
 <tr>${td("الإنكسارات",{cs:9,c:"ye"})}${td("القيمة الكلية لاحتساب المنفعة المفقودة لمدة المخالفة",{cs:6,c:"ye"})}</tr>
 <tr>${td("تاريخ البلاغ",{c:"lb"})}${td(brk?dmy(B.repDate):"",{cs:2})}${td("تاريخ بدء اقفال المياه",{c:"lb"})}${td(brk?dmy(B.offDate):"",{cs:2})}${td("قطر الكسر (ملم)",{c:"lb"})}${td(brk&&num(B.dia)?num(B.dia):"",{cs:2})}${td("تاريخ بداية المخالفة",{c:"lb"})}${td(dmy(c.start))}${td("عدد أيام المخالفة",{c:"lb"})}${td(c.daysTxt||c.days||"",{cs:3,c:"b"})}</tr>
 <tr>${td("تاريخ وقوع الكسر",{c:"lb"})}${td(brk?dmy(B.brDate):"",{cs:2})}${td("وقت بدء اقفال المياه",{c:"lb"})}${td(brk?esc(B.offTime):"",{cs:2})}${td("مدة التسريب (تاريخ)",{c:"lb"})}${td(brk&&hrs?Math.floor(hrs/24)+" يوم و "+fmt(hrs%24)+" ساعة":"",{cs:2})}${td("تاريخ نهاية المخالفة",{c:"lb"})}${td(dmy(c.end))}${td("قيمة إحتساب المياه المفقودة",{c:"lb"})}${td(fmt(c.wRate).replace(".00","")+" ريال للمتر المكعب",{cs:3})}</tr>
-<tr>${td("وقت وقوع الكسر",{c:"lb"})}${td(brk?esc(B.brTime):"",{cs:2})}${td("وقت البلاغ ",{c:"lb"})}${td(brk?esc(B.repTime):"",{cs:2})}${td("مدة التسريب (ساعة)",{c:"lb"})}${td(brk&&hrs?fmt(hrs):"",{cs:2})}${td("قيمة إحتساب الصرف المفقودة",{c:"lb"})}${td(L.sewer?fmt(c.sRate).replace(".00","")+" ريال":"—")}${td("الفئة ",{c:"lb"})}${td(esc((L.method==="rate"?uniMixTxt(c):L.method==="cons"?L.ccat:L.cat)+(brk?"":uniAreaTxt())),{cs:3,c:"wrap",st:"white-space:normal"})}</tr>
+<tr>${td("وقت وقوع الكسر",{c:"lb"})}${td(brk?esc(B.brTime):"",{cs:2})}${td("وقت البلاغ ",{c:"lb"})}${td(brk?esc(B.repTime):"",{cs:2})}${td("مدة التسريب (ساعة)",{c:"lb"})}${td(brk&&hrs?fmt(hrs)+(L.v7?" (المحتسب: ساعة)":""):"",{cs:2})}${td("قيمة إحتساب الصرف المفقودة",{c:"lb"})}${td(c.sewOn?fmt(c.sRate).replace(".00","")+" ريال":"—")}${td("الفئة ",{c:"lb"})}${td(esc((L.method==="rate"?uniMixTxt(c):L.method==="cons"?L.ccat:L.cat)+(brk?"":uniAreaTxt())),{cs:3,c:"wrap",st:"white-space:normal"})}</tr>
 <tr>${td("كمية مقدار المياه الضائعة م3 =",{cs:4,c:"gr b"})}${td(fmt(c.m3),{cs:4,c:"big"})}${td("حساب المنفعة المفقودة للصرف الصحي",{cs:7,c:"gr b"})}</tr>
 <tr>${td("احتساب فترة المخالفة للمياه"+(!L.known&&!brk?" (غير معلوم المدة)":""),{cs:8,c:"lb"})}${td("احتساب فترة المخالفة للصرف",{cs:7,c:"lb"})}</tr>
-<tr>${td(c.daysTxt||(c.days?c.days+" يوم":""),{cs:8})}${td(L.sewer&&c.days?c.daysTxt||c.days+" يوم":"—",{cs:7})}</tr>
+<tr>${td(c.daysTxt||(c.days?c.days+" يوم":""),{cs:8})}${td(c.sewOn&&c.days?(c.sewCut?c.sDays+" يوم (من تاريخ اتفاقية الصرف "+dmy(L.sewStart)+")":c.daysTxt||c.days+" يوم"):"—",{cs:7})}</tr>
 <tr>${td("قيمة إحتساب المياه الضائعة ( ريال )",{cs:8,c:"lb"})}${td("قيمة إحتساب المنفعة المفقودة ( ريال )",{cs:7,c:"lb"})}</tr>
-<tr style="height:30px">${td(fmt(c.water),{cs:8,c:"big"})}${td(L.sewer?fmt(c.sewer):"—",{cs:7,c:"big"})}</tr>
+<tr style="height:30px">${td(fmt(c.water),{cs:8,c:"big"})}${td(c.sewOn?fmt(c.sewer):"—",{cs:7,c:"big"})}</tr>
 <tr>${td("قيمة إحتساب المنفعة المفقودة",{cs:13,c:"tot"})}${td(fmt(c.loss),{c:"tot"})}${td("ريال",{c:"tot"})}</tr>
 <tr>${td(" تكاليف الإصلاح ",{cs:13,c:"tot"})}${td(fmt(c.repair),{c:"tot"})}${td("ريال",{c:"tot"})}</tr>
 ${U.vat?`<tr>${td("ضريبة القيمة المضافة 15%",{cs:13,c:"tot"})}${td(fmt(c.vat),{c:"tot"})}${td("ريال",{c:"tot"})}</tr>`:""}
@@ -2867,14 +2880,14 @@ function uniExcelCells(c){
   m.L12=U.ext.size||"";m.L13=U.ext.type||"";m.L14=num(U.ext.len)||"";m.L15=num(U.ext.price)||"";
   pt.slice(0,8).forEach((p,k)=>{const row=17+k;m["K"+row]=p.d||"";m["L"+row]=((p.q||"")+" "+(p.u||"")).trim();m["M"+row]=num(p.p);m["N"+row]=num(p.q)*num(p.p)});
   m.E25=c.boq;m.J25=c.eq;m.O25=c.pt;
-  m.B27=brk?dmy(B.repDate):"";m.E27=brk?dmy(B.offDate):"";m.H27=brk&&num(B.dia)?num(B.dia):"";m.K27=dmy(c.start);m.M27=c.days||0;
+  m.B27=brk?dmy(B.repDate):"";m.E27=brk?dmy(B.offDate):"";m.H27=brk&&num(B.dia)?num(B.dia):"";m.K27=dmy(c.start);m.M27=c.daysTxt||c.days||0;
   m.B28=brk?dmy(B.brDate):"";m.E28=brk?(B.offTime||""):"";m.H28=brk&&c.hours?Math.floor(c.hours/24)+" يوم و "+fmt(c.hours%24)+" ساعة":"";m.K28=dmy(c.end);m.M28=fmt(c.wRate).replace(".00","")+" ريال للمتر المكعب";
-  m.B29=brk?(B.brTime||""):"";m.E29=brk?(B.repTime||""):"";m.H29=brk&&c.hours?Math.round(c.hours*100)/100:"";m.M29=(L.method==="rate"?uniMixTxt(c):L.method==="cons"?L.ccat:L.cat)+(brk?"":uniAreaTxt());
-  m.E30=c.m3;m.A32=c.days||0;m.I32=L.sewer?(c.days||0):"—";m.A34=c.water;m.I34=c.sewer;
+  m.B29=brk?(B.brTime||""):"";m.E29=brk?(B.repTime||""):"";m.H29=brk&&L.v7?1:brk&&c.hours?Math.round(c.hours*100)/100:"";m.M29=(L.method==="rate"?uniMixTxt(c):L.method==="cons"?L.ccat:L.cat)+(brk?"":uniAreaTxt());
+  m.E30=c.m3;m.A32=c.daysTxt||c.days||0;m.I32=c.sewOn?(c.sDays||0):"—";m.A34=c.water;m.I34=c.sewer;
   m.N36=c.loss;m.N37=c.repair;m.N38=c.total;
   m.A39=" مسؤول خدمات العملاء: "+(U.sign.cs||"");m.I39="مسؤول التشغيل والصيانة: "+(U.sign.om||"");
   /* مدخلات خلايا الاحتساب في القالب (خارج منطقة الطباعة) */
-  m.G46=uniSerial(c.start);m.G47=uniSerial(c.end);m.F49=num(L.d7)||7;m.G49=num(L.hrs)||10;m.J47=num(L.dia)||UNI_DIA;m.I51=num(L.vel)||1;
+  m.G46=uniSerial(c.start);m.G47=uniSerial(c.end);m.F49=num(L.d7)||7;m.G49=num(L.hrs)||(L.v7?"":10);m.J47=num(L.dia)||(L.v7?"":UNI_DIA);m.I51=num(L.vel)||1;
   m.G52=L.cat;m.G53=L.known?"معلوم المدة ":"غير معلوم المدة";
   return m;
 }
